@@ -31,6 +31,10 @@ final class Course3D {
     private var effectsOn = false
     private var lastFrame: CFTimeInterval?
     var reduceMotion = false
+    /// Off for a room rendered off screen (video export): its view is never shown, and it isn't touched off the main thread.
+    var drivesView = true
+    /// The camera, for rendering this room off screen.
+    var pointOfView: SCNNode { camera }
 
     init() {
         view = SCNView(frame: .zero)
@@ -419,12 +423,15 @@ final class Course3D {
     // MARK: every frame (called by the 2D layer)
 
     /// `spin`: the engine's turn of the marble (clockwise on screen, radians), so it rolls on what it touches.
-    func update(camY: Double, viewSize: CGSize, playing: Bool, marbleAt p: (x: Double, y: Double), spin: Double = 0, marbleVisible: Bool) {
-        let now = CACurrentMediaTime(), dt = min(0.1, max(0, now - (lastFrame ?? now))); lastFrame = now
+    /// `step`: seconds since the last frame, for rendering frame by frame (video export); nil: measured on the clock.
+    func update(camY: Double, viewSize: CGSize, playing: Bool, marbleAt p: (x: Double, y: Double), spin: Double = 0, marbleVisible: Bool,
+                step: Double? = nil) {
+        let dt: Double
+        if let step { dt = step } else { let now = CACurrentMediaTime(); dt = min(0.1, max(0, now - (lastFrame ?? now))); lastFrame = now }
         /// Easing by time, not by frame: the same feel at 60 and at 120 frames a second. `k` is the share of the way per 1/60 s.
         func ease(_ k: Double) -> Double { 1 - pow(1 - k, dt * 60) }
         let fps = playing ? 120 : 60                                  // smooth while the song plays (ProMotion screens), thrifty while building
-        if view.preferredFramesPerSecond != fps { view.preferredFramesPerSecond = fps }
+        if drivesView, view.preferredFramesPerSecond != fps { view.preferredFramesPerSecond = fps }
         let goal = playing && !reduceMotion ? 1.0 : 0.0
         playBlend += (goal - playBlend) * ease(0.04)                  // about 1.2 s to swing in or out, gently
 
@@ -468,6 +475,12 @@ final class Course3D {
         cam.wantsDepthOfField = on; cam.fStop = RoomLook.fStop
         cam.motionBlurIntensity = on ? 0.3 : 0
         cam.grainIntensity = on ? 0.05 : 0
+    }
+
+    /// Starts straight in the show camera looking at `p` (the hopper): a video opens on the run, not on the building view.
+    func startShow(at p: (x: Double, y: Double)) {
+        playBlend = 1
+        follow = (Rules.width / 2 + (p.x - Rules.width / 2) * 0.5, p.y + 60)
     }
 
     /// A hit: the piece glows brightly for a moment, gives a springy squash, and sparks fly.

@@ -30,8 +30,9 @@ enum PrivacyPolicy {
     on the Account screen or in Settings.
 
     Videos
-    "Share a video" records the game screen and its music (never the microphone) while your song plays. The video stays \
-    on your device until you choose where to send or save it, and the app asks a grown-up first.
+    "Share a video" makes a video of your song on your device: the game draws it and adds the song's music. Nothing is \
+    recorded from the screen, camera or microphone. The video stays on your device until you choose where to send or \
+    save it, and the app asks a grown-up first.
 
     Purchases
     Marble packs are optional in-app purchases handled by Apple. We never see your payment details; Apple only tells the \

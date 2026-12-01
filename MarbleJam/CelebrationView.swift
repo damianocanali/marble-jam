@@ -7,7 +7,7 @@ struct CelebrationView: View {
     let onPlayAgain: () -> Void
     let onDismiss: () -> Void
     var onNext: (() -> Void)? = nil                    // challenges: go on to the next level
-    var onShare: (() -> Void)? = nil                   // replay the song as a video to share (nil: recording unavailable)
+    var onShare: (() -> Void)? = nil                   // make the song into a video to share
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false

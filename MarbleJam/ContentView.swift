@@ -19,8 +19,9 @@ struct ContentView: View {
     @AppStorage("renderer.3d") private var use3D = true                     // DEBUG builds can switch back to the 2D look to compare
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.requestReview) private var requestReview
-    @StateObject private var recorder = SongRecorder()
     @State private var sharing: SharedVideo?
+    @State private var exporting: Double?                                       // progress while a video is being made
+    @State private var exportTask: Task<Void, Never>?
     @State private var askingGrownUp = false
     @State private var wrongAnswer = false
     @State private var gate = ParentalGate.question()
@@ -32,9 +33,7 @@ struct ContentView: View {
     private let night = Color(red: 0.03, green: 0.035, blue: 0.075)
 
     /// Recording a reel (`-mbClean 1`, DEBUG builds): nothing but the run while the song plays.
-    /// Also while recording a video to share.
     private var cleanShot: Bool {
-        if recorder.isRecording { return true }
         #if DEBUG
         return CaptureMode.current.clean && model.playing
         #else
@@ -59,25 +58,47 @@ struct ContentView: View {
         if !offeringReminders, ReviewPrompt.shared.askNow(version: ReviewPrompt.appVersion) { requestReview() }
     }
 
-    /// Share a video: a grown-up says yes, then the song replays from the top while the screen is recorded.
+    /// Share a video: a grown-up says yes, then the song is made into a video frame by frame, off screen, and shared.
     private func askToShare() {
         gate = ParentalGate.question(); answer = ""; askingGrownUp = true
     }
-    private func recordAndShare() {
+    private func makeVideo() {
         if let c = model.celebration { closeCelebration(c, offerReminders: false) }
-        Task {
-            guard await recorder.start() else { model.toast = "Couldn't record the screen."; return }
-            model.start()
-            if !model.playing { _ = await recorder.stop() }                      // nothing to play after all
+        var cup: (x: Double, y: Double)?
+        if case let .target(cx, cy)? = model.challenge?.goal { cup = (cx, cy) }
+        let job = VideoExporter.Job(course: model.course, run: model.run, instrument: model.instrument, skin: skin,
+                                    wall: background.flatMap { UIImage(contentsOfFile: $0.image.path) }, wallTint: background?.tint ?? 0, cup: cup)
+        exporting = 0
+        exportTask = Task {
+            do {
+                let url = try await VideoExporter.export(job) { p in exporting = p }
+                sharing = SharedVideo(url: url)
+            } catch is CancellationError {
+            } catch VideoExporter.Failure.nothingToPlay {
+                model.toast = "Nothing plays yet. Add a pad first."
+            } catch {
+                model.toast = "Couldn't make the video. Please try again."
+            }
+            exporting = nil; exportTask = nil
         }
     }
-    /// The song ended (or hit the time limit): stop recording and open the share sheet.
-    private func finishRecording() {
-        Task {
-            let url = await recorder.stop()
-            model.celebration = nil                                              // they've seen this sticker already
-            if let url { sharing = SharedVideo(url: url) } else { model.toast = "Couldn't save the video." }
+
+    /// "Making your video": progress and a way out.
+    private func exportCard(_ p: Double) -> some View {
+        ZStack {
+            Color.black.opacity(0.55).ignoresSafeArea()
+            VStack(spacing: 14) {
+                Text("🎬 Making your video").font(.system(size: 20, weight: .heavy, design: .rounded)).foregroundStyle(ink)
+                ProgressView(value: p).tint(gold).frame(width: 220)
+                Text("\(Int(p * 100))%").font(.system(size: 14, weight: .semibold, design: .rounded)).foregroundStyle(muted).monospacedDigit()
+                Button("Cancel") { exportTask?.cancel() }.buttonStyle(Chip())
+            }
+            .padding(26)
+            .background(night.opacity(0.96), in: RoundedRectangle(cornerRadius: 26))
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Making your video, \(Int(p * 100)) percent")
         }
+        .transition(.opacity)
     }
 
     var body: some View {
@@ -127,22 +148,10 @@ struct ContentView: View {
                                 onPlayAgain: { closeCelebration(c); model.start() },
                                 onDismiss: { dismissCelebration(c) },
                                 onNext: model.nextChallenge.map { next in { closeCelebration(c); model.open(challenge: next, progress: progress) } },
-                                onShare: recorder.isAvailable ? { askToShare() } : nil)
+                                onShare: { askToShare() })
                     .transition(.opacity)
             }
-            if recorder.isRecording {                                            // the logo, in the corner of every shared video
-                VStack {
-                    Spacer()
-                    HStack {
-                        Spacer()
-                        Image("Title").resizable().scaledToFit().frame(height: 30)
-                            .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(.black.opacity(0.35), in: Capsule())
-                    }
-                }
-                .padding(.trailing, 14).padding(.bottom, 24)
-                .allowsHitTesting(false)
-            }
+            if let p = exporting { exportCard(p) }
             if offeringReminders {
                 ReminderCard(onYes: {
                     offeringReminders = false; ReminderScheduler.shared.markOffered()
@@ -160,18 +169,13 @@ struct ContentView: View {
         }
         .onChange(of: skin.id) { _, _ in scene.skin = skin; room.setSkin(skin) }
         .onChange(of: use3D) { _, on in scene.room = on ? room : nil }
-        .onChange(of: model.playing) { _, playing in if !playing && recorder.isRecording { finishRecording() } }
-        .task(id: recorder.isRecording) {                                        // shared videos stop at the time limit
-            guard recorder.isRecording else { return }
-            try? await Task.sleep(nanoseconds: SongRecorder.maxSeconds * 1_000_000_000)
-            if recorder.isRecording && model.playing { model.stop() }
-        }
+        .onDisappear { exportTask?.cancel() }
         .sheet(item: $sharing, onDismiss: { try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("Marble Beats.mp4")) }) { v in
             ShareSheet(items: [v.url]).presentationDetents([.medium, .large])
         }
         .alert("Ask a grown-up", isPresented: $askingGrownUp) {
             TextField("Answer", text: $answer).keyboardType(.numberPad)
-            Button("Continue") { if ParentalGate.check(answer, against: gate) { recordAndShare() } else { wrongAnswer = true } }
+            Button("Continue") { if ParentalGate.check(answer, against: gate) { makeVideo() } else { wrongAnswer = true } }
             Button("Cancel", role: .cancel) {}
         } message: { Text("Sharing a video needs a grown-up. " + gate.text) }
         .alert("That's not right", isPresented: $wrongAnswer) { Button("OK", role: .cancel) {} } message: { Text("Sharing needs a grown-up.") }
