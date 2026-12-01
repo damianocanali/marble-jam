@@ -1,3 +1,4 @@
+import QuartzCore
 import SceneKit
 import SwiftUI
 
@@ -28,6 +29,7 @@ final class Course3D {
     private var playBlend = 0.0                                   // 0 = straight-on building camera, 1 = show camera
     private var follow = (x: Rules.width / 2, y: 0.0)             // where the show camera looks (engine points), eased after the marble
     private var effectsOn = false
+    private var lastFrame: CFTimeInterval?
     var reduceMotion = false
 
     init() {
@@ -418,12 +420,17 @@ final class Course3D {
 
     /// `spin`: the engine's turn of the marble (clockwise on screen, radians), so it rolls on what it touches.
     func update(camY: Double, viewSize: CGSize, playing: Bool, marbleAt p: (x: Double, y: Double), spin: Double = 0, marbleVisible: Bool) {
+        let now = CACurrentMediaTime(), dt = min(0.1, max(0, now - (lastFrame ?? now))); lastFrame = now
+        /// Easing by time, not by frame: the same feel at 60 and at 120 frames a second. `k` is the share of the way per 1/60 s.
+        func ease(_ k: Double) -> Double { 1 - pow(1 - k, dt * 60) }
+        let fps = playing ? 120 : 60                                  // smooth while the song plays (ProMotion screens), thrifty while building
+        if view.preferredFramesPerSecond != fps { view.preferredFramesPerSecond = fps }
         let goal = playing && !reduceMotion ? 1.0 : 0.0
-        playBlend += (goal - playBlend) * 0.04                        // about 1.2 s to swing in or out, gently
+        playBlend += (goal - playBlend) * ease(0.04)                  // about 1.2 s to swing in or out, gently
 
         if playing {                                                  // the show camera drifts after the marble: calm, never jumping at bounces
             let goalX = Rules.width / 2 + (p.x - Rules.width / 2) * 0.5      // leans toward the marble, stays mostly on the course
-            follow.x += (goalX - follow.x) * 0.04; follow.y += (p.y + 60 - follow.y) * 0.07
+            follow.x += (goalX - follow.x) * ease(0.04); follow.y += (p.y + 60 - follow.y) * ease(0.07)
             let viewHeight = SceneMapping.showWidth * Double(viewSize.height) / max(1, Double(viewSize.width)), keep = viewHeight * 0.28
             follow.y = min(p.y + keep, max(p.y - keep, follow.y))     // a fast fall still stays well inside the view
         } else {
@@ -463,13 +470,23 @@ final class Course3D {
         cam.grainIntensity = on ? 0.05 : 0
     }
 
-    /// A hit: the piece glows brightly for a moment and sparks fly.
+    /// A hit: the piece glows brightly for a moment, gives a springy squash, and sparks fly.
     func flash(pad i: Int, at h: Hit) {
         guard pieceNodes.indices.contains(i), let mat = pieceNodes[i].geometry?.firstMaterial else { return }
         let base = mat.emission.intensity
         pieceNodes[i].runAction(.customAction(duration: 0.45) { _, t in
             mat.emission.intensity = base + (3.2 - base) * max(0, 1 - t / 0.45)
         })
+        if !reduceMotion, pads.indices.contains(i), pads[i].kind != .ramp {   // ramps stay put: they're long, a squash would shift their ends
+            let bar = pads[i].kind == .bar, node = pieceNodes[i]
+            node.removeAction(forKey: "squash"); node.scale = SCNVector3(1, 1, 1)
+            let d = 0.34
+            node.runAction(.sequence([.customAction(duration: d) { n, t in
+                let u = Float(t) / Float(d), k = 0.13 * exp(-5 * u) * cos(17 * u)    // a quick damped spring
+                // bars squash across their thickness and stretch along; bumpers (turned to face the camera) swell round
+                n.scale = bar ? SCNVector3(1 + k * 0.4, 1 - k, 1) : SCNVector3(1 + k, 1, 1 + k)
+            }, .run { $0.scale = SCNVector3(1, 1, 1) }]), forKey: "squash")
+        }
         let sparks = SCNParticleSystem()
         sparks.birthRate = 900; sparks.emissionDuration = 0.02; sparks.loops = false
         sparks.particleLifeSpan = 0.35; sparks.particleVelocity = 0.9; sparks.particleVelocityVariation = 0.5; sparks.spreadingAngle = 180

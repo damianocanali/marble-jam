@@ -43,7 +43,7 @@ final class GameModel: ObservableObject {
         refresh()
     }
 
-    private func refresh() { run = Engine.simulate(course); beats = Engine.beatStates(run, padCount: course.pads.count); version += 1 }
+    private func refresh() { run = Engine.simulate(course, fine: true); beats = Engine.beatStates(run, padCount: course.pads.count); version += 1 }
     func save() {
         guard let store, var s = song else { return }
         s.course = course; s.instrument = instrument

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Only keys build settings can't set. Xcode merges this with the generated Info.plist (INFOPLIST_KEY_* in project.yml). -->
+	<!-- ProMotion iPhones may draw up to 120 frames a second (the run plays at 120). -->
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+</dict>
+</plist>

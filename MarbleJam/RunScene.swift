@@ -19,6 +19,7 @@ final class RunScene: SKScene {
     private var cameraPlaced = false
     private var wasPlaying = false
     private var hitIndex = 0
+    private var lastUpdate: TimeInterval?
 
     private enum Drag { case move(dx: Double, dy: Double), tilt, hopper, pan(startY: CGFloat, camY: Double, moved: Bool) }
     private var drag: Drag?
@@ -193,6 +194,8 @@ final class RunScene: SKScene {
 
     override func update(_ currentTime: TimeInterval) {
         guard let m = model else { return }
+        let dt = min(0.1, max(0, currentTime - (lastUpdate ?? currentTime))); lastUpdate = currentTime
+        let follow = 1 - pow(1 - 0.12, dt * 60)                                      // the same feel at 60 and 120 frames a second
         if m.playing != wasPlaying {                                                 // remember where the builder was looking
             if m.playing { backY = camY; hitIndex = 0 } else { targetCamY = backY }
             wasPlaying = m.playing
@@ -205,11 +208,11 @@ final class RunScene: SKScene {
             spin = m.run.spin(at: max(0, min(t, m.run.duration)))
             marble.position = CGPoint(x: p.x, y: p.y); marble.alpha = 1
             while hitIndex < m.run.hits.count, m.run.hits[hitIndex].time <= t { flash(m.run.hits[hitIndex], in: m); hitIndex += 1 }
-            camY += (p.y - viewHeight * 0.4 - camY) * 0.12                           // the camera follows the marble
+            camY += (p.y - viewHeight * 0.4 - camY) * follow                         // the camera follows the marble
             if t > m.run.duration + 0.7 { m.finish() }
         } else {
             marble.position = CGPoint(x: m.course.dropX, y: m.course.dropY); marble.alpha = 0.55
-            if let ty = targetCamY, drag == nil { camY += (ty - camY) * 0.12; if abs(ty - camY) < 1 { targetCamY = nil } }
+            if let ty = targetCamY, drag == nil { camY += (ty - camY) * follow; if abs(ty - camY) < 1 { targetCamY = nil } }
         }
         layoutWorld()
         if let room {

@@ -83,7 +83,7 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             if use3D { Course3DView(room: room).ignoresSafeArea() }
-            SpriteView(scene: scene, options: [.allowsTransparency]).ignoresSafeArea()
+            SpriteView(scene: scene, preferredFramesPerSecond: model.playing ? 120 : 60, options: [.allowsTransparency]).ignoresSafeArea()   // 120 on ProMotion screens
             VStack {
                 LinearGradient(colors: [night.opacity(0.92), night.opacity(0)], startPoint: .top, endPoint: .bottom)
                     .frame(height: 150).ignoresSafeArea()
