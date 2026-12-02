@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import SpriteKit
 import StoreKit
@@ -16,7 +17,10 @@ struct ContentView: View {
         let s = RunScene(); s.scaleMode = .resizeFill; return s
     }()
     @State private var room = Course3D()
-    @AppStorage("renderer.3d") private var use3D = true                     // DEBUG builds can switch back to the 2D look to compare
+    @AppStorage(Look.key) private var prefers3D = true                     // the Account screen's "Look" choice
+    @State private var lowPower = Look.lowPowerNow
+    /// 3D studio, unless the player chose Classic 2D or the phone is in Low Power Mode.
+    private var use3D: Bool { Look.uses3D(prefers3D: prefers3D, lowPower: lowPower) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.requestReview) private var requestReview
     @State private var sharing: SharedVideo?
@@ -169,6 +173,9 @@ struct ContentView: View {
         }
         .onChange(of: skin.id) { _, _ in scene.skin = skin; room.setSkin(skin) }
         .onChange(of: use3D) { _, on in scene.room = on ? room : nil }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: DispatchQueue.main)) { _ in
+            lowPower = Look.lowPowerNow                                          // posted on any thread; switches the look live
+        }
         .onDisappear { exportTask?.cancel() }
         .sheet(item: $sharing, onDismiss: { try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("Marble Beats.mp4")) }) { v in
             ShareSheet(items: [v.url]).presentationDetents([.medium, .large])
