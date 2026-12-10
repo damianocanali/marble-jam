@@ -93,10 +93,33 @@ final class StorePurchaseTests: XCTestCase {
         XCTAssertEqual(Set(store.products.map(\.id)), Set(Skins.packs.map(\.productID)), "every pack is on sale")
         let glass = try XCTUnwrap(store.products.first { $0.id == Skins.packs[0].productID })
         XCTAssertFalse(store.purchased.contains(glass.id))
-        await store.buy(glass)
+        // On a headless simulator (the GitHub Actions runner) `Product.purchase()` can wait forever for a purchase sheet
+        // nobody sees, which stalled the whole test run. Give it a time limit, and if the App Store doesn't answer,
+        // buy through the test session instead (no sheet), so the rest of the check still runs.
+        let answered = await finished(within: 30) { await store.buy(glass) }
+        if !answered {
+            let boughtInSession = await finished(within: 30) {
+                _ = try? await session.buyProduct(identifier: glass.id)
+                await store.refreshPurchases()
+            }
+            try XCTSkipUnless(boughtInSession, "Apple's StoreKit test service didn't answer a purchase on this simulator; buying and restoring are checked on a device or a simulator with a window")
+        }
         XCTAssertTrue(store.purchased.contains(glass.id))
         let again = Store()
         await again.refreshPurchases()
         XCTAssertTrue(again.purchased.contains(glass.id), "a purchase is still owned after the app restarts")
+    }
+}
+
+/// Runs `work` and waits at most `seconds` for it. False when it didn't finish in time; the work is then left running,
+/// because a StoreKit call that never answers can't be cancelled, and waiting on it would hang the test run.
+@MainActor
+private func finished(within seconds: Double, _ work: @escaping @MainActor () async -> Void) async -> Bool {
+    final class Once { var answered = false }
+    let once = Once()
+    return await withCheckedContinuation { (result: CheckedContinuation<Bool, Never>) in
+        func answer(_ done: Bool) { if !once.answered { once.answered = true; result.resume(returning: done) } }
+        Task { @MainActor in await work(); answer(true) }
+        Task { @MainActor in try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)); answer(false) }
     }
 }
