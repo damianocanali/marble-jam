@@ -97,17 +97,22 @@ final class StorePurchaseTests: XCTestCase {
         // nobody sees, which stalled the whole test run. Give it a time limit, and if the App Store doesn't answer,
         // buy through the test session instead (no sheet), so the rest of the check still runs.
         let answered = await finished(within: 30) { await store.buy(glass) }
+        var how = "bought through the app"
         if !answered {
+            var sessionError: Error?
             let boughtInSession = await finished(within: 30) {
-                _ = try? await session.buyProduct(identifier: glass.id)
+                do { _ = try await session.buyProduct(identifier: glass.id) } catch { sessionError = error }
                 await store.refreshPurchases()
             }
             try XCTSkipUnless(boughtInSession, "Apple's StoreKit test service didn't answer a purchase on this simulator; buying and restoring are checked on a device or a simulator with a window")
+            how = "the app's purchase didn't answer in 30 s; test session purchase "
+                + (sessionError.map { "failed: \($0)" } ?? "succeeded")
+                + "; session transactions: \(session.allTransactions().map(\.productIdentifier))"
         }
-        XCTAssertTrue(store.purchased.contains(glass.id))
+        XCTAssertTrue(store.purchased.contains(glass.id), how)
         let again = Store()
         await again.refreshPurchases()
-        XCTAssertTrue(again.purchased.contains(glass.id), "a purchase is still owned after the app restarts")
+        XCTAssertTrue(again.purchased.contains(glass.id), "a purchase is still owned after the app restarts (\(how))")
     }
 }
 
