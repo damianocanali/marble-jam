@@ -98,6 +98,7 @@ final class Course3D {
         let body = SCNSphere(radius: R * 0.995); body.segmentCount = 48; body.materials = [Self.glassBody()]
         let shell = SCNSphere(radius: R); shell.segmentCount = 64; shell.materials = [Self.glassShine()]
         let bodyNode = SCNNode(geometry: body), shellNode = SCNNode(geometry: shell)
+        bodyNode.name = "marble.glass"; shellNode.name = "marble.shine"  // found by name in the skin render test
         bodyNode.renderingOrder = 10; shellNode.renderingOrder = 11; shellNode.castsShadow = false
         marble.addChildNode(marbleCore); marble.addChildNode(bodyNode); marble.addChildNode(shellNode)
         setSkin(Skins.classic)
@@ -170,12 +171,12 @@ final class Course3D {
         return m
     }
 
-    /// The glass itself: a faint, cool tint you can see through.
+    /// The glass itself: a faint, cool tint over the core, multiplied in so it can only darken (unlit). A lit, near-white body
+    /// at transparency 0.16 rendered opaque and clipped to white under the key light, hiding the skin for every marble.
     private static func glassBody() -> SCNMaterial {
-        let m = SCNMaterial(); m.lightingModel = .physicallyBased
-        m.diffuse.contents = UIColor(red: 0.88, green: 0.94, blue: 1, alpha: 1)
-        m.roughness.contents = 0.05; m.metalness.contents = 0
-        m.transparency = 0.16; m.transparencyMode = .dualLayer
+        let m = SCNMaterial(); m.lightingModel = .constant
+        m.diffuse.contents = UIColor(red: 0.9, green: 0.95, blue: 1, alpha: 1)
+        m.blendMode = .multiply; m.writesToDepthBuffer = false
         return m
     }
 
