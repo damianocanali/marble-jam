@@ -22,7 +22,11 @@ final class Course3D {
     let scene = SCNScene()
     let view: SCNView
 
-    private let camera = SCNNode(), light = SCNNode(), wall = SCNNode(), posters = SCNNode(), pieces = SCNNode()
+    private let camera = SCNNode(), light = SCNNode(), wall = SCNNode(), pieces = SCNNode()
+    private var backdrop: (image: UIImage, tint: Double)?
+    private var backdropAspect: CGFloat = 0
+    /// The plaster wall is showing (no background chosen): guides are drawn in dark ink on it.
+    private(set) var showsPlaster = true
     private let marble = SCNNode(), marbleCore = SCNNode()
     private var pieceNodes: [SCNNode] = []
     private var pads: [Pad] = []
@@ -75,7 +79,6 @@ final class Course3D {
         wall.geometry = plane
         wall.castsShadow = false
         root.addChildNode(wall)
-        root.addChildNode(posters)
 
         let key = SCNLight(); key.type = .directional
         key.color = RoomLook.keyLight; key.intensity = RoomLook.keyIntensity
@@ -208,25 +211,32 @@ final class Course3D {
 
     // MARK: wall
 
-    /// The chosen background, hung down the wall as framed pictures (left, right, left...). None: bare plaster.
+    /// The chosen background fills the screen behind the course, darkened like the 2D backdrop; the wall then only catches
+    /// the pieces' shadows. None: the plaster wall.
     func setWall(_ image: UIImage?, tint: Double) {
-        posters.childNodes.forEach { $0.removeFromParentNode() }
-        guard let image, image.size.width > 0, image.size.height > 0 else { return }
-        let w = 2.3, h = min(5.2, w * Double(image.size.height / image.size.width))
-        let picture = SCNMaterial(); picture.lightingModel = .physicallyBased
-        picture.diffuse.contents = image; picture.roughness.contents = 0.55
-        picture.multiply.contents = UIColor(white: CGFloat(max(0.6, 1 - tint * 0.3)), alpha: 1)
-        let frameMat = SCNMaterial(); frameMat.lightingModel = .physicallyBased
-        frameMat.diffuse.contents = UIColor(red: 0.13, green: 0.11, blue: 0.1, alpha: 1); frameMat.roughness.contents = 0.45
-        let frame = SCNBox(width: CGFloat(w + 0.16), height: CGFloat(h + 0.16), length: 0.05, chamferRadius: 0.012)
-        frame.materials = [frameMat]
-        let plane = SCNPlane(width: CGFloat(w), height: CGFloat(h)); plane.materials = [picture]
-        for k in 0..<12 {                                             // enough for long songs; off-screen ones cost nothing
-            let n = SCNNode(geometry: frame)
-            let pic = SCNNode(geometry: plane); pic.position = SCNVector3(0, 0, 0.026)
-            n.addChildNode(pic)
-            n.position = SceneMapping.scene(x: k % 2 == 0 ? 135 : 585, y: 520 + Double(k) * 1150, z: RoomLook.wallZ + 0.03)
-            posters.addChildNode(n)
+        let m = wall.geometry!.firstMaterial!
+        if let image, image.size.width > 0, image.size.height > 0 {
+            backdrop = (image, tint); backdropAspect = 0                 // fitted to the view's shape on the next frame
+            m.lightingModel = .shadowOnly
+            showsPlaster = false
+        } else {
+            backdrop = nil; scene.background.contents = nil
+            m.lightingModel = .physicallyBased
+            showsPlaster = true
+        }
+    }
+
+    /// The background cut to the view's shape (like aspect fill) and darkened by `tint`, so the scene's stretched backdrop
+    /// shows it undistorted.
+    private static func backdropImage(_ image: UIImage, aspect: CGFloat, tint: Double) -> UIImage {
+        let h: CGFloat = 1920, size = CGSize(width: (h * aspect).rounded(), height: h)
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { r in
+            let s = max(size.width / image.size.width, size.height / image.size.height)
+            let w = image.size.width * s, ih = image.size.height * s
+            image.draw(in: CGRect(x: (size.width - w) / 2, y: (size.height - ih) / 2, width: w, height: ih))
+            UIColor(white: 0, alpha: CGFloat(tint)).setFill()
+            r.fill(CGRect(origin: .zero, size: size))
         }
     }
 
@@ -444,6 +454,10 @@ final class Course3D {
             if playBlend < 0.02 { follow = (p.x, p.y + 40) }          // waits at the hopper, once the camera is back
         }
 
+        if let b = backdrop, viewSize.width > 0, viewSize.height > 0 {              // fit the background to the view's shape
+            let aspect = viewSize.width / viewSize.height
+            if abs(aspect - backdropAspect) > 0.001 { backdropAspect = aspect; scene.background.contents = Self.backdropImage(b.image, aspect: aspect, tint: b.tint) }
+        }
         let build = SceneMapping.buildCamera(camY: camY, viewSize: viewSize)
         let pose = SceneMapping.blend(build, SceneMapping.showCamera(target: follow, viewSize: viewSize), playBlend)
         SCNTransaction.begin(); SCNTransaction.disableActions = true

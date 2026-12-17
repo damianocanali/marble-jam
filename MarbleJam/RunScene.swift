@@ -51,8 +51,8 @@ final class RunScene: SKScene {
 
     private func color(_ p: Pad) -> UIColor { PadArt.color(p) }
 
-    // The 3D room's wall is light, the 2D backdrop dark: guides and labels use dark ink on the wall and light ink on the backdrop.
-    private var onLightWall: Bool { room != nil }
+    // The 3D room's plaster wall is light, backgrounds are dark: guides and labels use dark ink on plaster, light ink otherwise.
+    private var onLightWall: Bool { room?.showsPlaster == true }
     private var ink: UIColor { onLightWall ? UIColor(red: 0.12, green: 0.1, blue: 0.1, alpha: 1) : .white }
     private var beatColor: UIColor { onLightWall ? UIColor(red: 0.82, green: 0.48, blue: 0, alpha: 1) : UIColor(red: 1, green: 0.85, blue: 0.35, alpha: 1) }
     /// A note's label colour: the pad's colour, deepened so it reads on the light wall.
