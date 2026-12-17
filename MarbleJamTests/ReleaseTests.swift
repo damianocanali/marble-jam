@@ -9,6 +9,8 @@ final class ReleaseTests: XCTestCase {
         XCTAssertEqual(info("UIRequiresFullScreen") as? Bool, true, "portrait-only on iPad needs full screen, or the upload is refused (ITMS-90474)")
         XCTAssertEqual(info("ITSAppUsesNonExemptEncryption") as? Bool, false, "no encryption beyond iOS's own")
         XCTAssertEqual(info("CFBundleShortVersionString") as? String, "1.0")
+        XCTAssertEqual(info("CADisableMinimumFrameDurationOnPhone") as? Bool, true, "ProMotion iPhones can play the run at 120 frames a second")
+        XCTAssertEqual(info("CFBundleDisplayName") as? String, "Marble Beats", "the generated keys are still there after the merge")
     }
 
     func testPrivacyManifestDeclaresWhatTheAppUses() throws {

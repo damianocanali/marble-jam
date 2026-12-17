@@ -1,5 +1,7 @@
+import Combine
 import SwiftUI
 import SpriteKit
+import StoreKit
 
 struct ContentView: View {
     @ObservedObject var model: GameModel
@@ -15,32 +17,107 @@ struct ContentView: View {
         let s = RunScene(); s.scaleMode = .resizeFill; return s
     }()
     @State private var room = Course3D()
-    @AppStorage("renderer.3d") private var use3D = true                     // DEBUG builds can switch back to the 2D look to compare
+    @AppStorage(Look.key) private var prefers3D = true                     // the Account screen's "Look" choice
+    @State private var lowPower = Look.lowPowerNow
+    /// 3D studio, unless the player chose Classic 2D or the phone is in Low Power Mode.
+    private var use3D: Bool { Look.uses3D(prefers3D: prefers3D, lowPower: lowPower) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.requestReview) private var requestReview
+    @State private var sharing: SharedVideo?
+    @State private var exporting: Double?                                       // progress while a video is being made
+    @State private var exportTask: Task<Void, Never>?
+    @State private var askingGrownUp = false
+    @State private var wrongAnswer = false
+    @State private var gate = ParentalGate.question()
+    @State private var answer = ""
 
     private let ink = Color(red: 0.95, green: 0.96, blue: 1)
     private let muted = Color(red: 0.6, green: 0.65, blue: 0.78)
     private let gold = Color(red: 1, green: 0.85, blue: 0.35)
     private let night = Color(red: 0.03, green: 0.035, blue: 0.075)
 
+    /// Recording a reel (`-mbClean 1`, DEBUG builds): nothing but the run while the song plays.
+    private var cleanShot: Bool {
+        #if DEBUG
+        return CaptureMode.current.clean && model.playing
+        #else
+        return false
+        #endif
+    }
+
     /// Closes the celebration; after the first challenge win, offers reminders.
-    private func closeCelebration(_ c: Celebration) {
+    private func closeCelebration(_ c: Celebration, offerReminders: Bool = true) {
         let inChallenge = model.challenge != nil
         model.celebration = nil
-        if ReminderScheduler.shared.shouldOffer(after: c, inChallenge: inChallenge) { offeringReminders = true }
+        ReviewPrompt.shared.recordWin(stars: c.stars)
+        if offerReminders, ReminderScheduler.shared.shouldOffer(after: c, inChallenge: inChallenge) { offeringReminders = true }
+    }
+
+    /// "Keep editing" / "Stay": a calm moment, the only one where the rating prompt may appear.
+    private func dismissCelebration(_ c: Celebration) {
+        closeCelebration(c)
+        #if DEBUG
+        if CaptureMode.current.isActive { return }
+        #endif
+        if !offeringReminders, ReviewPrompt.shared.askNow(version: ReviewPrompt.appVersion) { requestReview() }
+    }
+
+    /// Share a video: a grown-up says yes, then the song is made into a video frame by frame, off screen, and shared.
+    private func askToShare() {
+        gate = ParentalGate.question(); answer = ""; askingGrownUp = true
+    }
+    private func makeVideo() {
+        if let c = model.celebration { closeCelebration(c, offerReminders: false) }
+        var cup: (x: Double, y: Double)?
+        if case let .target(cx, cy)? = model.challenge?.goal { cup = (cx, cy) }
+        let job = VideoExporter.Job(course: model.course, run: model.run, instrument: model.instrument, skin: skin,
+                                    wall: background.flatMap { UIImage(contentsOfFile: $0.image.path) }, wallTint: background?.tint ?? 0, cup: cup)
+        exporting = 0
+        exportTask = Task {
+            do {
+                let url = try await VideoExporter.export(job) { p in exporting = p }
+                sharing = SharedVideo(url: url)
+            } catch is CancellationError {
+            } catch VideoExporter.Failure.nothingToPlay {
+                model.toast = "Nothing plays yet. Add a pad first."
+            } catch {
+                model.toast = "Couldn't make the video. Please try again."
+            }
+            exporting = nil; exportTask = nil
+        }
+    }
+
+    /// "Making your video": progress and a way out.
+    private func exportCard(_ p: Double) -> some View {
+        ZStack {
+            Color.black.opacity(0.55).ignoresSafeArea()
+            VStack(spacing: 14) {
+                Text("🎬 Making your video").font(.system(size: 20, weight: .heavy, design: .rounded)).foregroundStyle(ink)
+                ProgressView(value: p).tint(gold).frame(width: 220)
+                Text("\(Int(p * 100))%").font(.system(size: 14, weight: .semibold, design: .rounded)).foregroundStyle(muted).monospacedDigit()
+                Button("Cancel") { exportTask?.cancel() }.buttonStyle(Chip())
+            }
+            .padding(26)
+            .background(night.opacity(0.96), in: RoundedRectangle(cornerRadius: 26))
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Making your video, \(Int(p * 100)) percent")
+        }
+        .transition(.opacity)
     }
 
     var body: some View {
         ZStack {
             if use3D { Course3DView(room: room).ignoresSafeArea() }
-            SpriteView(scene: scene, options: [.allowsTransparency]).ignoresSafeArea()
+            SpriteView(scene: scene, preferredFramesPerSecond: model.playing ? 120 : 60, options: [.allowsTransparency]).ignoresSafeArea()   // 120 on ProMotion screens
             VStack {
                 LinearGradient(colors: [night.opacity(0.92), night.opacity(0)], startPoint: .top, endPoint: .bottom)
                     .frame(height: 150).ignoresSafeArea()
                 Spacer()
             }
             .allowsHitTesting(false)
+            .opacity(cleanShot ? 0 : 1).animation(.easeInOut(duration: 0.5), value: cleanShot)
             VStack(spacing: 0) { header; Spacer(); tray }
+                .opacity(cleanShot ? 0 : 1).animation(.easeInOut(duration: 0.5), value: cleanShot)
             VStack {
                 HStack {
                     Spacer()
@@ -65,6 +142,7 @@ struct ContentView: View {
                 Spacer()
             }
             .padding(.horizontal, 12).padding(.top, 4)
+            .opacity(cleanShot ? 0 : 1).animation(.easeInOut(duration: 0.5), value: cleanShot)
             if let t = model.toast {
                 Toast(text: t)
                     .task(id: t) { try? await Task.sleep(nanoseconds: 2_600_000_000); model.toast = nil }
@@ -72,10 +150,12 @@ struct ContentView: View {
             if let c = model.celebration {
                 CelebrationView(celebration: c, chime: model.chime,
                                 onPlayAgain: { closeCelebration(c); model.start() },
-                                onDismiss: { closeCelebration(c) },
-                                onNext: model.nextChallenge.map { next in { closeCelebration(c); model.open(challenge: next, progress: progress) } })
+                                onDismiss: { dismissCelebration(c) },
+                                onNext: model.nextChallenge.map { next in { closeCelebration(c); model.open(challenge: next, progress: progress) } },
+                                onShare: { askToShare() })
                     .transition(.opacity)
             }
+            if let p = exporting { exportCard(p) }
             if offeringReminders {
                 ReminderCard(onYes: {
                     offeringReminders = false; ReminderScheduler.shared.markOffered()
@@ -93,6 +173,19 @@ struct ContentView: View {
         }
         .onChange(of: skin.id) { _, _ in scene.skin = skin; room.setSkin(skin) }
         .onChange(of: use3D) { _, on in scene.room = on ? room : nil }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: DispatchQueue.main)) { _ in
+            lowPower = Look.lowPowerNow                                          // posted on any thread; switches the look live
+        }
+        .onDisappear { exportTask?.cancel() }
+        .sheet(item: $sharing, onDismiss: { try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("Marble Beats.mp4")) }) { v in
+            ShareSheet(items: [v.url]).presentationDetents([.medium, .large])
+        }
+        .alert("Ask a grown-up", isPresented: $askingGrownUp) {
+            TextField("Answer", text: $answer).keyboardType(.numberPad)
+            Button("Continue") { if ParentalGate.check(answer, against: gate) { makeVideo() } else { wrongAnswer = true } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Sharing a video needs a grown-up. " + gate.text) }
+        .alert("That's not right", isPresented: $wrongAnswer) { Button("OK", role: .cancel) {} } message: { Text("Sharing needs a grown-up.") }
         .alert("Rename song", isPresented: $renaming) {
             TextField("Name", text: $newName)
             Button("Save") { model.rename(to: newName) }
@@ -126,6 +219,7 @@ struct ContentView: View {
     private var hint: String {
         if model.playing { return "Your song is playing." }
         if let id = model.selected, model.isLocked(id) { return "This piece is locked: it's part of the puzzle." }
+        if let c = model.challenge { return challengeHint(c) }
         if let p = model.selectedPad {
             switch p.kind {
             case .bar: return "Drag to move, tilt with the dial. Close to the beat? Let go and it snaps on."
@@ -134,6 +228,27 @@ struct ContentView: View {
             }
         }
         return "The dotted line is where the marble will go. Pads glow gold when they hit on the beat."
+    }
+
+    /// Challenges: what to do next, one step at a time.
+    private func challengeHint(_ c: Challenge) -> String {
+        let stuck = model.canHint ? " Stuck? Tap 💡 Hint (the level then gives up to 2 stars)." : ""
+        if let p = model.selectedPad {
+            if model.ghost(for: p) != nil { return "Drag it onto the glowing outline. Let go close by and it clicks into place." }
+            switch c.goal {
+            case .melody: return "Drag the note under the dotted line, where the tune has a gap. Turn the dial so the marble bounces on." + stuck
+            case .fix: return "Drag this pad until its ring on the dotted line turns gold: then it plays on the beat." + stuck
+            case .target: return "Drag it under the dotted line and turn the dial to steer the marble into the gold ring." + stuck
+            }
+        }
+        if !model.trayLeft.isEmpty {
+            if case .melody = c.goal { return "Tap a ♪ note below to take it out of the tray." }
+            return "Tap a piece below to take it out of the tray."
+        }
+        switch c.goal {
+        case .fix: return "Pads with a 🔒 stay put. Tap one of the others and drag it until it plays on the beat." + stuck
+        case .melody, .target: return "Press Drop to try it. Tap a piece to move it again." + stuck
+        }
     }
 
     private var tray: some View {
@@ -170,6 +285,9 @@ struct ContentView: View {
                     }
                     if model.trayLeft.isEmpty { Text("Tray empty").font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(muted) }
                 }
+            }
+            if model.canHint {
+                Button("💡 Hint") { model.showHint() }.accessibilityLabel("Hint: show where a piece goes")
             }
             Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward") }.accessibilityLabel("Undo")
             if let id = model.selected, model.isPlaced(id) {

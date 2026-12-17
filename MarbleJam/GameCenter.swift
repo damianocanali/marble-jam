@@ -1,4 +1,5 @@
 import GameKit
+import Combine
 import SwiftUI
 
 /// Game Center: a leaderboard of total stars and one achievement per finished world. It signs in only when the player asks
@@ -88,6 +89,8 @@ struct AccountView: View {
     @State private var iCloudOn = FileManager.default.ubiquityIdentityToken != nil
     @State private var readingPolicy = false
     @ObservedObject private var reminders = ReminderScheduler.shared
+    @AppStorage(Look.key) private var prefers3D = true
+    @State private var lowPower = Look.lowPowerNow
     @Environment(\.scenePhase) private var phase
     private let ink = Color(red: 0.95, green: 0.96, blue: 1)
     private let muted = Color(red: 0.6, green: 0.65, blue: 0.78)
@@ -127,6 +130,17 @@ struct AccountView: View {
                         Button("Restore purchases") { Task { await store.restore() } }.buttonStyle(Chip())
                         if let m = store.message ?? store.failed { line(m) }
                     }
+                    card("Look", icon: "cube") {
+                        Picker("Look", selection: $prefers3D) {
+                            Text("3D studio").tag(true)
+                            Text("Classic 2D").tag(false)
+                        }
+                        .pickerStyle(.segmented)
+                        line(prefers3D && lowPower ? "Low Power Mode is on, so the game plays in Classic 2D for now to save battery."
+                             : prefers3D ? "In Low Power Mode the game switches to Classic 2D by itself to save battery."
+                             : "A flat, high-contrast look that's light on the battery.")
+                        line("Shared videos are always made in 3D.")
+                    }
                     card("Notifications", icon: "bell") {
                         Toggle(isOn: Binding(get: { reminders.isOn }, set: { on in
                             Task {
@@ -155,6 +169,9 @@ struct AccountView: View {
         .sheet(isPresented: $readingPolicy) { PolicySheet() }
         .task { await reminders.refresh() }
         .onChange(of: phase) { _, p in if p == .active { Task { await reminders.refresh() } } }   // back from Settings
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: DispatchQueue.main)) { _ in
+            lowPower = Look.lowPowerNow
+        }
         .onReceive(NotificationCenter.default.publisher(for: .NSUbiquityIdentityDidChange)) { _ in
             iCloudOn = FileManager.default.ubiquityIdentityToken != nil
         }

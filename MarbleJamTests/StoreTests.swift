@@ -88,15 +88,40 @@ final class StorePurchaseTests: XCTestCase {
         session.disableDialogs = true
         session.clearTransactions()
         let store = Store()
-        await store.load()
+        try await storeKit("the product list") { await store.load() }
         try XCTSkipIf(store.products.isEmpty, "Apple's StoreKit test service couldn't load Products.storekit on this simulator (SKTestSession error); the catalogue itself is checked by testTheTestCatalogueSellsEveryPack")
         XCTAssertEqual(Set(store.products.map(\.id)), Set(Skins.packs.map(\.productID)), "every pack is on sale")
         let glass = try XCTUnwrap(store.products.first { $0.id == Skins.packs[0].productID })
         XCTAssertFalse(store.purchased.contains(glass.id))
-        await store.buy(glass)
+        try await storeKit("the purchase") { await store.buy(glass) }
         XCTAssertTrue(store.purchased.contains(glass.id))
         let again = Store()
-        await again.refreshPurchases()
+        try await storeKit("the restored purchases") { await again.refreshPurchases() }
         XCTAssertTrue(again.purchased.contains(glass.id), "a purchase is still owned after the app restarts")
     }
+
+    /// Runs one StoreKit step. On a Mac with Xcode, Apple's StoreKit test service answers in moments; on some CI machines
+    /// (GitHub's macOS runners) it never answers at all. Rather than hang until the test is killed, give it `seconds` and then
+    /// skip, like the skip above for a catalogue that won't load. The step is raced against a timer instead of cancelled:
+    /// a stuck StoreKit call doesn't respond to cancellation, so waiting for it to stop would hang just the same.
+    private func storeKit(_ step: String, within seconds: Double = 20, _ work: @escaping @Sendable () async -> Void) async throws {
+        let answered: Bool = await withCheckedContinuation { c in
+            let once = Once()
+            Task.detached { await work(); if once.claim() { c.resume(returning: true) } }       // off the main thread, so
+            Task.detached {                                                                       // the timer fires even if
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))               // StoreKit holds it up
+                if once.claim() { c.resume(returning: false) }
+            }
+        }
+        if !answered {
+            throw XCTSkip("Apple's StoreKit test service didn't answer \(step) within \(Int(seconds)) s on this machine (it does on a Mac with Xcode); the catalogue is checked by testTheTestCatalogueSellsEveryPack")
+        }
+    }
+}
+
+/// Lets only the first of two racers resume a continuation.
+private final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+    func claim() -> Bool { lock.lock(); defer { lock.unlock() }; if done { return false }; done = true; return true }
 }
