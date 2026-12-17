@@ -6,13 +6,16 @@ import XCTest
 @MainActor
 final class SkinRenderTests: XCTestCase {
     /// The average colour of the middle of a close-up of the 3D marble wearing `skin`.
-    private func marbleColour(_ skin: Skin) -> (r: Double, g: Double, b: Double) {
+    private func marbleColour(_ skin: Skin?) -> (r: Double, g: Double, b: Double) {
         let room = Course3D()
         room.drivesView = false
-        room.setSkin(skin)
+        if let skin { room.setSkin(skin) }
         let at = (x: 360.0, y: 400.0), size = CGSize(width: 64, height: 64)
         room.update(camY: at.y - 300, viewSize: CGSize(width: 390, height: 844), playing: false, marbleAt: at, marbleVisible: true, step: 1 / 60)
+        if skin == nil { room.update(camY: at.y - 300, viewSize: CGSize(width: 390, height: 844), playing: false, marbleAt: (at.x, at.y + 2000),
+                                     marbleVisible: true, step: 1 / 60) }  // no marble in the picture: just the wall
         let eye = SCNNode(); eye.camera = SCNCamera(); eye.camera!.fieldOfView = 20
+        eye.camera!.zNear = 0.01; eye.camera!.zFar = 50                    // the default near limit (1) would cut the marble out
         let m = SceneMapping.scene(x: at.x, y: at.y)
         eye.position = SCNVector3(m.x, m.y, m.z + 0.9)                // the marble (radius 0.14) fills most of the frame
         room.scene.rootNode.addChildNode(eye)
@@ -31,10 +34,12 @@ final class SkinRenderTests: XCTestCase {
 
     func testTheSkinShowsOnTheThreeDMarble() {
         let classic = marbleColour(Skins.classic), basket = marbleColour(Skins.skin("basketball")), earth = marbleColour(Skins.skin("earth"))
-        let report = "classic \(classic), basketball \(basket), earth \(earth)"
+        let wall = marbleColour(nil)
+        let report = "classic \(classic), basketball \(basket), earth \(earth), wall alone \(wall)"
         func apart(_ a: (r: Double, g: Double, b: Double), _ b: (r: Double, g: Double, b: Double)) -> Double {
             ((a.r - b.r) * (a.r - b.r) + (a.g - b.g) * (a.g - b.g) + (a.b - b.b) * (a.b - b.b)).squareRoot()
         }
+        XCTAssertGreaterThan(apart(classic, wall), 0.03, "the picture shows the marble, not just the wall: \(report)")
         XCTAssertGreaterThan(apart(basket, classic), 0.08, "a paid skin looks different from Classic: \(report)")
         XCTAssertGreaterThan(apart(earth, basket), 0.08, "two paid skins look different from each other: \(report)")
         XCTAssertGreaterThan(basket.r, basket.b + 0.05, "the basketball is orange: \(report)")
