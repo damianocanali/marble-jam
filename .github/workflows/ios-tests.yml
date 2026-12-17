@@ -1,11 +1,11 @@
-# Builds the app and runs the unit tests on an iPhone simulator, for every pull request and every push to main.
+# Builds the app and runs the unit tests on an iPhone simulator, for every pull request and every push to main or a claude/ branch.
 # Signed "to run locally" (ad hoc, no certificates needed): Apple's StoreKit test session needs a signed app to attach to.
 name: iOS tests
 
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, "claude/**"]                  # and Claude's work branches, so changes are tested before a pull request
   workflow_dispatch:
 
 permissions:
