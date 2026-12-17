@@ -155,14 +155,18 @@ final class Course3D {
         }
     }
 
-    /// The glass's highlights and rim, added on top of whatever is behind it (it never darkens).
+    /// The glass's highlight and bright rim, added on top of whatever is behind it (it never darkens). Only the edge and a small
+    /// hot spot shine, so the skin inside stays clear: reflecting the whole room across the face washed it out to white.
     private static func glassShine() -> SCNMaterial {
         let m = SCNMaterial(); m.lightingModel = .phong
         m.diffuse.contents = UIColor.black; m.ambient.contents = UIColor.black
-        m.specular.contents = UIColor.white; m.shininess = 90
-        m.reflective.contents = environment(); m.reflective.intensity = 0.9
-        m.fresnelExponent = 1.8                                       // reflections strongest at the edge, like real glass
+        m.specular.contents = UIColor(white: 0.9, alpha: 1); m.shininess = 120  // a small, sharp highlight from the key light
         m.blendMode = .add; m.writesToDepthBuffer = false
+        m.shaderModifiers = [.fragment: """
+        float facing = saturate(dot(normalize(_surface.normal), normalize(_surface.view)));
+        float rim = pow(1.0 - facing, 3.0);
+        _output.color.rgb += float3(rim * 0.55);
+        """]                                                          // bright only where the glass curves away: the rim
         return m
     }
 
