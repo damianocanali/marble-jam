@@ -83,6 +83,12 @@ enum Skins {
 
     static func skin(_ id: String) -> Skin { all.first { $0.id == id } ?? classic }
 
+    /// The marble the game shows: the one chosen, while it is owned (a refunded pack falls back to Classic).
+    static func inUse(_ id: String, stars: Int, holidaysDone: Set<String>, purchased: Set<String>) -> Skin {
+        let s = skin(id)
+        return isOwned(s, stars: stars, holidaysDone: holidaysDone, purchased: purchased) ? s : classic
+    }
+
     static func isOwned(_ s: Skin, stars: Int, holidaysDone: Set<String>, purchased: Set<String>) -> Bool {
         switch s.unlock {
         case .free: true

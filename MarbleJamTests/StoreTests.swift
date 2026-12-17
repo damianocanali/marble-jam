@@ -49,6 +49,18 @@ final class SkinTests: XCTestCase {
         XCTAssertTrue(Skins.isOwned(earth, stars: 0, holidaysDone: [], purchased: [Skins.packs[1].productID]))
     }
 
+    func testAPaidMarbleIsTheOneInUseOnceItsPackIsBought() {
+        let space = Skins.packs.first { $0.id == "space" }!
+        XCTAssertEqual(Skins.inUse("earth", stars: 0, holidaysDone: [], purchased: [space.productID]).id, "earth", "bought: the game shows it")
+        XCTAssertEqual(Skins.inUse("earth", stars: 0, holidaysDone: [], purchased: []).id, Skins.classic.id, "not bought (or refunded): Classic")
+        XCTAssertEqual(Skins.inUse("no-such-marble", stars: 0, holidaysDone: [], purchased: [space.productID]).id, Skins.classic.id)
+        for pack in Skins.packs {                                     // every paid marble can be used once its pack is bought
+            for s in Skins.all where s.unlock == .pack(pack.id) {
+                XCTAssertEqual(Skins.inUse(s.id, stars: 0, holidaysDone: [], purchased: [pack.productID]).id, s.id, s.id)
+            }
+        }
+    }
+
     func testAHolidayCountsAsDoneWhenEveryLevelHasAStar() {
         let n = "test.\(UUID())"; let d = UserDefaults(suiteName: n)!; d.removePersistentDomain(forName: n)
         let p = ChallengeProgress(defaults: d)
