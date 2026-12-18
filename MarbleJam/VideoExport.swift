@@ -40,7 +40,7 @@ enum VideoExporter {
         room.rebuild(job.course, beats: [], playing: true, cup: job.cup)
         room.startShow(at: (job.course.dropX, job.course.dropY))
         let mark = watermark(height: size.height * 0.03)
-        let back = room.backdropPicture(size: size, playing: true)    // the room renders see-through over it, as in the game
+        let back = room.backdropPicture(size: size)                   // the room renders see-through over it, as in the game
         let seconds = duration(of: job.run, limit: limit)
         let folder = FileManager.default.temporaryDirectory
         let video = folder.appendingPathComponent("marble-video-only.mp4"), audio = folder.appendingPathComponent("marble-audio.m4a")
@@ -92,12 +92,16 @@ enum VideoExporter {
         renderer.isPlaying = true
         let run = job.run, step = 1 / Double(fps)
         var hit = 0
+        // the game's view: straight on, the whole course width, scrolling down after the marble (eased, as RunScene does)
+        let viewHeight = Double(h) / (Double(w) / Rules.width)
+        var camY = run.position(at: 0).y - viewHeight * 0.3
         for f in 0..<frames {
             if Task.isCancelled { writer.cancelWriting(); throw CancellationError() }
             let t = Double(f) * step, song = t - leadIn
             while hit < run.hits.count, run.hits[hit].time <= song { room.flash(pad: run.hits[hit].pad, at: run.hits[hit]); hit += 1 }
             let p = run.position(at: max(0, min(song, run.duration)))
-            room.update(camY: p.y - 500, viewSize: size, playing: true, marbleAt: p, spin: run.spin(at: max(0, song)),
+            camY += (p.y - viewHeight * 0.4 - camY) * (1 - pow(1 - 0.12, step * 60))
+            room.update(camY: camY, viewSize: size, playing: true, marbleAt: p, spin: run.spin(at: max(0, song)),
                         marbleVisible: true, step: step)
             let image = renderer.snapshot(atTime: t, with: size, antialiasingMode: .multisampling4X)
             while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 2_000_000) }

@@ -1,4 +1,3 @@
-import CoreImage
 import ModelIO
 import QuartzCore
 import SceneKit
@@ -15,6 +14,9 @@ enum RoomLook {
     static let pegDepth = 0.24                                                        // how thick the pieces are, front to back (scene units)
     /// Background blur (aimed at the marble), motion blur and grain while the show camera runs. Off: cheaper on old phones.
     static let cinematic = false
+    /// While a song plays, swing to a close, tilted show camera. Off: the drop keeps the building view (straight on, the
+    /// whole course width) and only scrolls down with the marble, so every pad stays in sight.
+    static let showCamera = false
     static let fStop: CGFloat = 0.08                                                  // small, because the room is in metres: blurs the far wall a little
 }
 
@@ -30,9 +32,6 @@ final class Course3D {
     /// The plaster wall is showing (no background chosen): guides are drawn in dark ink on it.
     private(set) var showsPlaster = true
     private let marble = SCNNode(), marbleFace = SCNNode(), marbleBody = SCNNode(), marbleGloss = SCNNode()
-    /// While a song plays the background gets darker and softly blurred, so the run stands out (the game and the video).
-    static let playDarkening = 0.25
-    static let playBlur = 6.0                                    // points, on a phone-wide view (scaled for the video)
     private var pieceNodes: [SCNNode] = []
     private var pads: [Pad] = []
     private var playBlend = 0.0                                   // 0 = straight-on building camera, 1 = show camera
@@ -190,15 +189,10 @@ final class Course3D {
     }
 
     /// The background as it sits behind the room, at `size` pixels: filling it like the 2D `Backdrop` (aspect fill) and
-    /// darkened the same way, a little more while playing. Nil with the plaster wall.
-    func backdropPicture(size: CGSize, playing: Bool) -> CGImage? {
+    /// tinted the same way, the same while playing. Nil with the plaster wall.
+    func backdropPicture(size: CGSize) -> CGImage? {
         guard let b = backdrop else { return nil }
-        let extra = playing ? Self.playDarkening : 0
-        guard let pic = Self.backdropImage(b.image, size: size, tint: 1 - (1 - b.tint) * (1 - extra)).cgImage else { return nil }
-        guard playing else { return pic }
-        let all = CGRect(origin: .zero, size: size), sigma = Self.playBlur * Double(size.width) / 390
-        let soft = CIImage(cgImage: pic).clampedToExtent().applyingGaussianBlur(sigma: sigma).cropped(to: all)
-        return CIContext().createCGImage(soft, from: all) ?? pic
+        return Self.backdropImage(b.image, size: size, tint: b.tint).cgImage
     }
 
     private static func backdropImage(_ image: UIImage, size: CGSize, tint: Double) -> UIImage {
@@ -492,7 +486,7 @@ final class Course3D {
         func ease(_ k: Double) -> Double { 1 - pow(1 - k, dt * 60) }
         let fps = playing ? 120 : 60                                  // smooth while the song plays (ProMotion screens), thrifty while building
         if drivesView, view.preferredFramesPerSecond != fps { view.preferredFramesPerSecond = fps }
-        let goal = playing && !reduceMotion ? 1.0 : 0.0
+        let goal = playing && !reduceMotion && RoomLook.showCamera ? 1.0 : 0.0
         playBlend += (goal - playBlend) * ease(0.04)                  // about 1.2 s to swing in or out, gently
 
         if playing {                                                  // the show camera drifts after the marble: calm, never jumping at bounces
@@ -537,9 +531,9 @@ final class Course3D {
         cam.grainIntensity = on ? 0.05 : 0
     }
 
-    /// Starts straight in the show camera looking at `p` (the hopper): a video opens on the run, not on the building view.
+    /// Starts straight in the show camera looking at `p` (the hopper), when there is one (`RoomLook.showCamera`).
     func startShow(at p: (x: Double, y: Double)) {
-        playBlend = 1
+        playBlend = RoomLook.showCamera ? 1 : 0
         follow = (Rules.width / 2 + (p.x - Rules.width / 2) * 0.5, p.y + 60)
     }
 

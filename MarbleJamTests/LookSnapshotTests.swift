@@ -53,7 +53,7 @@ final class LookSnapshotTests: XCTestCase {
         let w = cg.width, h = cg.height
         let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
                             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
-        VideoExporter.compose(cg, back: room.backdropPicture(size: CGSize(width: w, height: h), playing: playing), mark: nil, in: ctx, width: w, height: h)
+        VideoExporter.compose(cg, back: room.backdropPicture(size: CGSize(width: w, height: h)), mark: nil, in: ctx, width: w, height: h)
         return ctx.makeImage().map { UIImage(cgImage: $0) } ?? render
     }
 

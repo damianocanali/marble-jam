@@ -26,11 +26,7 @@ final class RunScene: SKScene {
     private var lastBeats: [UUID: Engine.BeatState] = [:]      // to feel the moment a dragged pad lands on the beat
 
     private var base: Double { max(0.01, Double(size.width) / Rules.width) }
-    /// While a song plays the view moves in closer around the marble (the 3D show camera does the same), so the marble
-    /// and its skin read bigger; building, it's 1 and the whole course width shows.
-    static let playZoom = 1.3
-    private var zoom = 1.0, focusX = Rules.width / 2
-    private var viewHeight: Double { Double(size.height) / (base * zoom) }
+    private var viewHeight: Double { Double(size.height) / base }
     /// The highest the camera goes: the top of the course (the hopper) sits just below the header.
     private var topCam: Double { -175 / base }
 
@@ -49,9 +45,8 @@ final class RunScene: SKScene {
     }
 
     private func layoutWorld() {
-        let s = base * zoom
-        world.xScale = s; world.yScale = -s
-        world.position = CGPoint(x: Double(size.width) / 2 - focusX * s, y: Double(size.height) + camY * s)
+        world.xScale = base; world.yScale = -base
+        world.position = CGPoint(x: 0, y: Double(size.height) + camY * base)
     }
 
     private func color(_ p: Pad) -> UIColor { PadArt.color(p) }
@@ -219,12 +214,6 @@ final class RunScene: SKScene {
             marble.position = CGPoint(x: m.course.dropX, y: m.course.dropY); marble.alpha = 1; marble.spin = 0   // the chosen skin, in full
             if let ty = targetCamY, drag == nil { camY += (ty - camY) * follow; if abs(ty - camY) < 1 { targetCamY = nil } }
         }
-        let zoomGoal = m.playing && room == nil ? Self.playZoom : 1                   // the 3D room has its own show camera
-        let half = Rules.width / 2 / zoom
-        let focusGoal = zoomGoal > 1 ? min(Rules.width - half, max(half, Double(marble.position.x))) : Rules.width / 2
-        zoom += (zoomGoal - zoom) * follow * 0.5; focusX += (focusGoal - focusX) * follow * 0.6
-        if abs(zoom - zoomGoal) < 0.001 { zoom = zoomGoal }
-        if abs(focusX - focusGoal) < 0.5 { focusX = focusGoal }
         layoutWorld()
         if let room {
             marble.isHidden = true                                                   // the room's chrome marble takes its place
