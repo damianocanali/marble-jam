@@ -148,19 +148,22 @@ final class LookSnapshotTests: XCTestCase {
     /// A sheet of skins: each one's store drawing next to its waiting 3D marble (close-up at phone resolution), to look at.
     func testSkinSheet() {
         let ids = ["classic", "catseye", "emerald", "earth", "saturn", "soccer", "eightball", "lollipop", "diamond", "panda"]
-        let k = view.width / Rules.width, cell: CGFloat = 110
+        let cell: CGFloat = 110
         var pairs: [(UIImage, UIImage)] = []
-        let r = room(skin: Skins.classic)                                       // one room, one renderer: ten were too much memory
+        let r = room(skin: Skins.classic)
+        r.update(camY: 0, viewSize: view, playing: false, marbleAt: (course.dropX, course.dropY), marbleVisible: false, step: 1 / 60)
+        let eye = SCNNode(); eye.camera = (r.pointOfView.camera!.copy() as! SCNCamera)  // the game's lens: HDR, bloom, colour
+        eye.camera!.fieldOfView = 14; eye.camera!.zNear = 0.01
+        let m = SceneMapping.scene(x: course.dropX, y: course.dropY)
+        eye.position = SCNVector3(m.x, m.y, m.z + 1.4)
+        r.scene.rootNode.addChildNode(eye)
         let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
-        renderer.scene = r.scene; renderer.pointOfView = r.pointOfView
+        renderer.scene = r.scene; renderer.pointOfView = eye
         for id in ids {
+            print("MBIMG progress \(id)"); fflush(stdout)
             let skin = Skins.skin(id)
             r.setSkin(skin)
-            r.update(camY: 0, viewSize: view, playing: false, marbleAt: (course.dropX, course.dropY), marbleVisible: false, step: 1 / 60)
-            let close: UIImage = autoreleasepool {
-                let big = renderer.snapshot(atTime: 0, with: CGSize(width: view.width * 3, height: view.height * 3), antialiasingMode: .none)
-                return crop(big, centre: CGPoint(x: course.dropX * k * 3, y: course.dropY * k * 3), side: 66)
-            }
+            let close = renderer.snapshot(atTime: 0, with: CGSize(width: cell, height: cell), antialiasingMode: .multisampling4X)
             let flat = UIGraphicsImageRenderer(size: CGSize(width: cell, height: cell)).image { c in
                 UIColor(white: 0.2, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: 0, width: cell, height: cell))
                 c.cgContext.translateBy(x: cell * 0.2, y: cell * 0.2); skin.draw(c.cgContext, cell * 0.6)
@@ -170,7 +173,7 @@ final class LookSnapshotTests: XCTestCase {
         let rows = (pairs.count + 1) / 2, sheet = CGSize(width: cell * 4 + 30, height: CGFloat(rows) * (cell + 10))
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
         let picture = UIGraphicsImageRenderer(size: sheet, format: format).image { c in
-            UIColor.black.setFill(); c.fill(CGRect(origin: .zero, size: sheet))
+            UIColor(white: 0.3, alpha: 1).setFill(); c.fill(CGRect(origin: .zero, size: sheet))   // grey, so clear glass shows
             for (i, pair) in pairs.enumerated() {
                 let x = CGFloat(i % 2) * (cell * 2 + 30), y = CGFloat(i / 2) * (cell + 10)
                 pair.0.draw(in: CGRect(x: x, y: y, width: cell, height: cell))
