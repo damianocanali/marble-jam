@@ -168,14 +168,7 @@ struct ContentView: View {
                 .transition(.opacity)
             }
         }
-        .background {
-            ZStack {                                                             // seen through the 3D room, and in Classic 2D
-                Backdrop(option: background)
-                    .blur(radius: model.playing ? Course3D.playBlur : 0, opaque: true)
-                Color.black.opacity(model.playing && background != nil ? Course3D.playDarkening : 0).ignoresSafeArea()
-            }
-            .animation(.easeInOut(duration: 1.2), value: model.playing)          // softer and darker while playing: the run stands out
-        }
+        .background { Backdrop(option: background) }                           // seen through the 3D room, and in Classic 2D; unchanged while playing
         .onAppear {
             scene.model = model; scene.marbleGlow = theme.marbleGlow.uiColor; scene.skin = skin
             room.setSkin(skin); room.reduceMotion = reduceMotion

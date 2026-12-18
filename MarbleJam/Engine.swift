@@ -4,6 +4,11 @@ import Foundation
 enum Rules {
     static let width = 720.0, gravity = 1800.0, radius = 14.0, thickness = 14.0
     static let barBounce = 0.45, bumperBounce = 0.9, step = 1.0 / 240.0, beat = 0.5
+    /// Players' songs drop smoothly: soft side walls the marble slides down instead of ricocheting off, and sideways speed
+    /// fading while it flies, so it drops onto the pads rather than drifting into the walls (a Python port of `simulate`,
+    /// tools/physics, measured ~60% fewer wall hits on player-style songs). Bounces off pads are unchanged. Built-in
+    /// songs, the demo and challenges (`Course.classic`) keep the classic walls and no drag: they were laid out for them.
+    static let wallBounce = 0.12, airDrag = 2.0, classicWallBounce = 0.6
     static let rampLength = 320.0, rampLengths = 160.0...560.0, rampBend = 0.0, rampBends = -0.8...0.8
     static let rotateStep = 5 * Double.pi / 180
 
@@ -75,6 +80,10 @@ struct Course: Codable, Equatable {
     var pads: [Pad] = []
     var dropX = 200.0
     var dropY = 60.0
+    /// Built-in songs, the demo and challenges: the classic physics they were laid out with. Nil (every player's song,
+    /// including ones saved before the smooth drop): the smooth drop.
+    var classic: Bool? = nil
+    var smoothDrop: Bool { classic != true }
 }
 
 struct Hit { let time, x, y: Double; let pad: Int; let speed: Double }
@@ -157,13 +166,15 @@ enum Engine {
         var omega = 0.0, angle = 0.0                                         // spin, for drawing only: it never changes the path
         var run = Run()
         let h = Rules.step, R = Rules.radius, W = Rules.width
+        let wallE = c.smoothDrop ? Rules.wallBounce : Rules.classicWallBounce, drag = c.smoothDrop ? Rules.airDrag : 0
         while t < maxTime {
             if i % 4 == 0 { run.path.append(x); run.path.append(y); run.spin.append(angle) }
             if fine { run.fine.append(x); run.fine.append(y); run.fineSpin.append(angle) }
             i += 1
             vy += Rules.gravity * h; x += vx * h; y += vy * h; t += h
             angle += omega * h
-            if x < R { x = R; if vx < 0 { vx *= -0.6 } } else if x > W - R { x = W - R; if vx > 0 { vx *= -0.6 } }
+            if x < R { x = R; if vx < 0 { vx *= -wallE } } else if x > W - R { x = W - R; if vx > 0 { vx *= -wallE } }
+            var touching = false
             for (pad, r) in rampSegments {
                 var best = Double.infinity
                 for j in r {
@@ -190,11 +201,12 @@ enum Engine {
                     let landed = g.rolls ? t - touch[g.pad] > 0.1 : t - last[g.pad] > 0.08      // a ramp plays once per landing, not while rolling
                     if -vn > 60 && landed { run.hits.append(Hit(time: t, x: qx + dx * g.r, y: qy + dy * g.r, pad: g.pad, speed: -vn)); last[g.pad] = t }
                 }
-                touch[g.pad] = t
+                touch[g.pad] = t; touching = true
                 omega = (vx * -dy + vy * dx) / R                              // touching: it rolls without slipping along the surface
                 if g.rolls { onRamp = true }
                 x = qx + dx * rr; y = qy + dy * rr
             }
+            if !touching { vx *= 1 - drag * h }                               // flying (smooth drop): sideways speed fades, so it drops rather than drifts
             if onRamp {                                                       // a little rolling friction, so a marble in a dip settles
                 vx *= 1 - 0.3 * h; vy *= 1 - 0.3 * h
                 rolling += h
@@ -315,7 +327,7 @@ enum Engine {
 
     /// The demo course; `firstNotes` keeps it short (the menu's background plays the first line).
     static func demo(firstNotes: Int = .max) -> Course {
-        var c = Course()
+        var c = Course(); c.classic = true
         for m in twinkle.prefix(firstNotes) { _ = smartAdd(&c, beats: m.beats, note: m.note) }
         return c
     }

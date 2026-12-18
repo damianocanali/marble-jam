@@ -8,7 +8,7 @@ struct SongRecipe {
     let melody: [(beats: Double, note: Int)]
 
     func course() -> Course {
-        var c = Course()
+        var c = Course(); c.classic = true                       // laid out for the classic physics (see Rules.wallBounce)
         for m in melody { _ = Engine.smartAdd(&c, beats: m.beats, note: m.note) }
         return c
     }
