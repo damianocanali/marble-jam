@@ -105,6 +105,7 @@ final class Course3D {
             let card = SCNPlane(width: 2 * R, height: 2 * R), m = SCNMaterial()
             m.lightingModel = .constant; m.writesToDepthBuffer = false; m.isDoubleSided = false
             m.diffuse.mipFilter = .linear; m.diffuse.minificationFilter = .linear
+            m.diffuse.intensity = 1.15                                    // the camera's film look darkens it ~15%: match the Store
             card.materials = [m]
             node.geometry = card; node.renderingOrder = order; node.castsShadow = false
             node.position = SCNVector3(0, 0, Float(R * 0.65) + Float(order - 20) * 0.0005)  // toward the camera: what's behind the ball stays behind it
