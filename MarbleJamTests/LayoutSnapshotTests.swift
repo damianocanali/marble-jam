@@ -117,7 +117,7 @@ final class LayoutSnapshotTests: XCTestCase {
     private func turn(_ scene: UIWindowScene, to orientations: UIInterfaceOrientationMask, landscape: Bool) async -> Bool {
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientations)) { error in print("turning: \(error)") }
         for _ in 0..<40 {
-            let b = scene.effectiveGeometry.coordinateSpace.bounds.size
+            let b = scene.coordinateSpace.bounds.size
             if (b.width > b.height) == landscape { try? await Task.sleep(nanoseconds: 500_000_000); return true }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
@@ -155,7 +155,7 @@ final class LayoutSnapshotTests: XCTestCase {
                 let turned = await turn(scene, to: landscape ? .landscapeRight : .portrait, landscape: landscape)
                 XCTAssertTrue(turned, "the iPad turns \(landscape ? "to landscape" : "upright")")
             }
-            let screen = scene.effectiveGeometry.coordinateSpace.bounds.size
+            let screen = scene.coordinateSpace.bounds.size
             func fits(_ s: CGSize) -> Bool { s.width <= screen.width + 0.5 && s.height <= screen.height + 0.5 }
             // the whole screen, then the windows that fit: on the iPad the tall ones while it stands, the rest once it's turned
             var sizes = [(name: Self.sizes.first { $0.size == screen }?.name ?? "screen-\(Int(screen.width))x\(Int(screen.height))", size: screen)]
