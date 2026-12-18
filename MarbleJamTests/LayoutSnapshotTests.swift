@@ -113,69 +113,54 @@ final class LayoutSnapshotTests: XCTestCase {
 
     private var windowScene: UIWindowScene? { UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first }
 
-    /// Turns the iPad (simulator) to `orientations` and waits for the scene to follow. False if it didn't.
-    private func turn(_ scene: UIWindowScene, to orientations: UIInterfaceOrientationMask, landscape: Bool) async -> Bool {
-        scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientations)) { error in print("turning: \(error)") }
-        for _ in 0..<40 {
-            let b = scene.coordinateSpace.bounds.size
-            if (b.width > b.height) == landscape { try? await Task.sleep(nanoseconds: 500_000_000); return true }
-            try? await Task.sleep(nanoseconds: 100_000_000)
-        }
-        return false
-    }
-
-    /// A window of `size` at the top left of the screen, like a resized iPad window, showing `content`; its picture after it settles.
+    /// The content laid out in a window of exactly `size` points, like a resized iPad window or a turned iPad, and its picture
+    /// once it has settled. A size bigger than this simulator's screen (iPad landscape on an upright iPad: simulators don't
+    /// turn on request, iPadOS gives resizable apps the say) is laid out at full size and shown scaled down to fit, so the
+    /// layout is the real one and the picture a little smaller.
     private func picture<V: View>(_ scene: UIWindowScene, size: CGSize, settle: Double = 1.5, _ content: V) async throws -> UIImage {
+        let screen = scene.coordinateSpace.bounds.size
+        let k = min(1, screen.width / size.width, screen.height / size.height)
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(origin: .zero, size: size)
-        window.rootViewController = UIHostingController(rootView: content.environment(\.theme, Theme.standard).environment(\.marbleSkin, Skins.classic))
+        window.frame = CGRect(x: 0, y: 0, width: (size.width * k).rounded(.down), height: (size.height * k).rounded(.down))
+        let root = UIViewController(), host = UIHostingController(rootView: content.environment(\.theme, Theme.standard)
+                                                                    .environment(\.marbleSkin, Skins.classic))
+        window.rootViewController = root
+        root.addChild(host); root.view.addSubview(host.view)
+        host.view.autoresizingMask = []                                     // keeps its size: only the transform scales it
+        host.view.bounds = CGRect(origin: .zero, size: size)
+        host.view.transform = CGAffineTransform(scaleX: k, y: k)
+        host.view.center = CGPoint(x: size.width * k / 2, y: size.height * k / 2)
+        host.didMove(toParent: root)
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
         try await Task.sleep(nanoseconds: UInt64(settle * 1_000_000_000))
-        XCTAssertEqual(window.bounds.size, size)
+        XCTAssertEqual(host.view.bounds.size, size, "laid out at the window's size")
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
         return UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
             _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
     }
 
-    /// The menu, the game (3D room, the demo song, a pad selected) and the challenges at each size that fits on this
-    /// simulator's screen: on the iPad, portrait first, then turned to landscape for the landscape and window sizes.
+    /// The menu, the game (3D room, the demo song, a pad selected) and the challenges: on the iPad at every size (portrait,
+    /// landscape and resized windows), on the iPhone at the phone sizes.
     func testPicturesOfTheLayouts() async throws {
         guard let scene = windowScene else { throw XCTSkip("no window scene") }
         let background = BackgroundLibrary.bundled.first { $0.id == BackgroundLibrary.everydayID } ?? BackgroundLibrary.bundled.first
         let defaults = UserDefaults(suiteName: "layout-\(UUID().uuidString)")!
         let progress = ChallengeProgress(defaults: defaults)
         let pad = UIDevice.current.userInterfaceIdiom == .pad
-        defer { if pad { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in } } }
-
-        var shown: [String] = []
-        for landscape in pad ? [false, true] : [false] {
-            if pad {
-                let turned = await turn(scene, to: landscape ? .landscapeRight : .portrait, landscape: landscape)
-                XCTAssertTrue(turned, "the iPad turns \(landscape ? "to landscape" : "upright")")
-            }
-            let screen = scene.coordinateSpace.bounds.size
-            func fits(_ s: CGSize) -> Bool { s.width <= screen.width + 0.5 && s.height <= screen.height + 0.5 }
-            // the whole screen, then the windows that fit: on the iPad the tall ones while it stands, the rest once it's turned
-            var sizes = [(name: Self.sizes.first { $0.size == screen }?.name ?? "screen-\(Int(screen.width))x\(Int(screen.height))", size: screen)]
-            sizes += Self.sizes.filter { fits($0.size) && $0.size != screen && (landscape || !pad || $0.size.height >= $0.size.width) }
-            for (name, size) in sizes where !shown.contains(name) {
-                shown.append(name)
-                let model = GameModel(); model.loadDemo()
-                model.selected = model.course.pads.first { $0.kind == .bar }?.id
-                log("layout-\(name)-menu", try await picture(scene, size: size, settle: 2,
-                    MenuView(background: background, backgrounds: BackgroundLibrary.bundled, season: nil, backgroundID: .constant(""),
-                             onCreate: {}, onChallenges: {}, onStore: {}, onAccount: {})))
-                log("layout-\(name)-game", try await picture(scene, size: size, settle: 2,
-                    ContentView(model: model, background: background, progress: progress, onMenu: {})))
-                log("layout-\(name)-challenges", try await picture(scene, size: size, settle: 2.5,
-                    ChallengesView(progress: progress, background: background, season: nil, onPlay: { _ in }, onBack: {})))
-            }
+        let sizes = pad ? Self.sizes : Self.sizes.filter { $0.name.hasPrefix("phone") }
+        for (name, size) in sizes {
+            let model = GameModel(); model.loadDemo()
+            model.selected = model.course.pads.first { $0.kind == .bar }?.id
+            log("layout-\(name)-menu", try await picture(scene, size: size, settle: 2,
+                MenuView(background: background, backgrounds: BackgroundLibrary.bundled, season: nil, backgroundID: .constant(""),
+                         onCreate: {}, onChallenges: {}, onStore: {}, onAccount: {})))
+            log("layout-\(name)-game", try await picture(scene, size: size, settle: 2,
+                ContentView(model: model, background: background, progress: progress, onMenu: {})))
+            log("layout-\(name)-challenges", try await picture(scene, size: size, settle: 2.5,
+                ChallengesView(progress: progress, background: background, season: nil, onPlay: { _ in }, onBack: {})))
         }
-        print("layouts shown: \(shown)")
-        XCTAssertFalse(shown.isEmpty)
-        if pad { XCTAssertTrue(shown.contains { $0.hasSuffix("landscape") || $0.hasPrefix("window") }, "landscape and window sizes: \(shown)") }
     }
 
     /// The show camera (the drop, and the shared video's look) through the game's 3D room in iPad landscape.
