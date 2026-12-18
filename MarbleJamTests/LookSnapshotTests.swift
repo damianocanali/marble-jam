@@ -145,6 +145,20 @@ final class LookSnapshotTests: XCTestCase {
         XCTAssertGreaterThan(Double(pieces) / Double(w * h), 0.002, "the room's pieces are drawn on the game screen")
     }
 
+    /// One of every part (bars, bumpers, a ramp, the hopper, a goal) through the game camera, for looking at from CI.
+    func testPicturesOfTheParts() {
+        var c = Course(); c.dropX = 160; c.dropY = 80
+        c.pads = [Pad(kind: .bar, x: 200, y: 260, angle: 0.25, note: 4), Pad(kind: .bumper, x: 520, y: 230, note: 1),
+                  Pad(kind: .bumper, x: 380, y: 420, note: 6), Pad(kind: .ramp, x: 360, y: 640, angle: -0.1, note: 9, length: 420, bend: 0.4),
+                  Pad(kind: .bar, x: 560, y: 470, angle: -0.4, note: 11)]
+        let room = Course3D(); room.drivesView = false
+        room.setSkin(Skins.skin("basketball"))
+        room.rebuild(c, beats: [], playing: false, cup: (x: 180, y: 520))
+        room.update(camY: 0, viewSize: view, playing: false, marbleAt: (c.dropX, c.dropY), marbleVisible: false, step: 1 / 60)
+        let shot = render(room, size: CGSize(width: view.width * 2, height: view.height * 2))
+        log("parts", crop(shot, centre: CGPoint(x: 390, y: 420), side: 780), quality: 0.8)
+    }
+
     /// Every skin has its rendered marble and light in the app, and goes on the 3D and the 2D marble.
     func testEverySkinHasItsRenderedMarble() {
         let r = Course3D(); r.drivesView = false

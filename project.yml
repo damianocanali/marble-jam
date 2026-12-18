@@ -10,11 +10,14 @@ targets:
     platform: iOS
     sources:
       - path: MarbleJam
-        excludes: ["Products.storekit", "Info.plist"]   # the local test store (Run scheme and tests only, never shipped); Info.plist is merged by INFOPLIST_FILE, not copied
+        excludes: ["Products.storekit", "Info.plist", "Parts/**"]   # the local test store (Run scheme and tests only, never shipped); Info.plist is merged by INFOPLIST_FILE, not copied
       - path: MarbleJamBackgrounds      # made by tools/prepare_backgrounds.swift, kept out of git
         type: folder
         buildPhase: resources
       - path: MarbleJamMarbles          # the rendered marbles: tools/render_marbles.py and tools/blender_marbles.py
+        type: folder
+        buildPhase: resources
+      - path: MarbleJam/Parts           # the course's 3D parts from Blender (tools/blender_parts.py export) and the wood grain
         type: folder
         buildPhase: resources
     entitlements:

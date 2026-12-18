@@ -1,6 +1,8 @@
 import CoreImage
+import ModelIO
 import QuartzCore
 import SceneKit
+import SceneKit.ModelIO
 import SwiftUI
 
 /// The numbers that set the room's look, in one place so they are easy to tune on a device.
@@ -232,78 +234,145 @@ final class Course3D {
         if let cup { pieces.addChildNode(Self.cup(x: cup.x, y: cup.y)) }
     }
 
-    /// Glossy painted wood in the note's colour, under a clear coat. Each piece gets its own, so it can glow on its own.
-    private static func paint(_ tint: UIColor) -> SCNMaterial {
+    /// Lacquered wood in the note's colour, a faint grain under a glossy clear coat (bars and knobs), or enamel-painted
+    /// steel (ramp rails). Each piece gets its own, so it can glow on its own. `grainScale`: how many grain tiles along u.
+    private static func paint(_ tint: UIColor, enamel: Bool = false, grainScale: Double = 1) -> SCNMaterial {
         let m = SCNMaterial(); m.lightingModel = .physicallyBased
         var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         tint.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
-        m.diffuse.contents = UIColor(hue: h, saturation: s * 0.95, brightness: 0.86, alpha: 1)
-        m.metalness.contents = 0; m.roughness.contents = 0.38
-        m.clearCoat.contents = 0.7; m.clearCoatRoughness.contents = 0.12
+        let colour = UIColor(hue: h, saturation: s * 0.95, brightness: 0.86, alpha: 1)
+        if enamel {
+            m.diffuse.contents = colour
+            m.metalness.contents = 0.35; m.roughness.contents = 0.22
+            m.clearCoat.contents = 0.8; m.clearCoatRoughness.contents = 0.05
+        } else {
+            m.diffuse.contents = Parts.grain(colour) ?? colour
+            m.diffuse.wrapS = .repeat; m.diffuse.wrapT = .repeat
+            m.diffuse.contentsTransform = SCNMatrix4MakeScale(Float(grainScale), 1, 1)
+            m.metalness.contents = 0; m.roughness.contents = 0.4
+            m.clearCoat.contents = 1.0; m.clearCoatRoughness.contents = 0.06
+        }
         m.emission.contents = tint; m.emission.intensity = 0
         return m
     }
 
-    private static let darkMetal: SCNMaterial = {
+    static let brass: SCNMaterial = {
+        let m = SCNMaterial(); m.lightingModel = .physicallyBased; m.name = "brass"
+        m.diffuse.contents = UIColor(red: 0.85, green: 0.64, blue: 0.25, alpha: 1); m.metalness.contents = 1; m.roughness.contents = 0.26
+        return m
+    }()
+
+    static let steel: SCNMaterial = {
+        let m = SCNMaterial(); m.lightingModel = .physicallyBased; m.name = "steel"
+        m.diffuse.contents = UIColor(red: 0.6, green: 0.63, blue: 0.65, alpha: 1); m.metalness.contents = 1; m.roughness.contents = 0.3
+        return m
+    }()
+
+    static let goalGlow: SCNMaterial = {
+        let m = SCNMaterial(); m.lightingModel = .physicallyBased; m.name = "goal-glow"
+        m.diffuse.contents = PadArt.beatGold; m.emission.contents = PadArt.beatGold; m.emission.intensity = 1.3
+        return m
+    }()
+
+    static let goalHalo: SCNMaterial = {
+        let m = SCNMaterial(); m.lightingModel = .constant; m.name = "goal-halo"
+        m.diffuse.contents = PadArt.beatGold; m.transparency = 0.18; m.writesToDepthBuffer = false
+        return m
+    }()
+
+    static let darkMetal: SCNMaterial = {
         let m = SCNMaterial(); m.lightingModel = .physicallyBased
         m.diffuse.contents = UIColor(red: 0.16, green: 0.15, blue: 0.15, alpha: 1); m.metalness.contents = 0.85; m.roughness.contents = 0.32
         return m
     }()
 
-    private static let rubber: SCNMaterial = {
+    static let rubber: SCNMaterial = {
         let m = SCNMaterial(); m.lightingModel = .physicallyBased
         m.diffuse.contents = UIColor(white: 0.07, alpha: 1); m.metalness.contents = 0; m.roughness.contents = 0.75
         return m
     }()
 
-    /// A dark metal peg from `z` (scene units, on the piece's back) to the wall, at the piece-local point (x, y).
-    private static func peg(x: Float = 0, y: Float = 0, from z: Double, radius: CGFloat = 0.028) -> SCNNode {
+    /// A steel peg from `z` (scene units, on the piece's back) to the wall, at the piece-local point (x, y): a brass collar
+    /// where it meets the piece and a brass plate with two screws on the wall (Parts/rosette).
+    private static func peg(x: Float = 0, y: Float = 0, from z: Double, radius: CGFloat = 0.022) -> SCNNode {
         let length = max(0.01, z - RoomLook.wallZ)
-        let rod = SCNCylinder(radius: radius, height: CGFloat(length)); rod.radialSegmentCount = 12
-        rod.materials = [darkMetal]
+        let rod = SCNCylinder(radius: radius, height: CGFloat(length)); rod.radialSegmentCount = 16
+        rod.materials = [steel]
+        let holder = SCNNode()
         let n = SCNNode(geometry: rod)
         n.eulerAngles.x = .pi / 2                                     // the cylinder's axis along z, into the wall
         n.position = SCNVector3(x, y, Float(z - length / 2))
+        holder.addChildNode(n)
+        let collar = SCNCylinder(radius: radius * 1.6, height: 0.02); collar.radialSegmentCount = 24; collar.materials = [brass]
+        let c = SCNNode(geometry: collar); c.eulerAngles.x = .pi / 2; c.position = SCNVector3(x, y, Float(z - 0.01))
+        holder.addChildNode(c)
+        if let plate = Parts.model("rosette") { plate.position = SCNVector3(x, y, 0); holder.addChildNode(plate) }   // already at the wall
+        return holder
+    }
+
+    /// A domed brass screw head with a slot on a front face (piece-local x, y; z is the face). `size`: its radius.
+    private static func screw(x: Float, y: Float = 0, z: Double, size: Float = 0.018) -> SCNNode {
+        let n = Parts.model("screw") ?? {
+            let head = SCNCylinder(radius: CGFloat(size), height: 0.01); head.materials = [brass]
+            let h = SCNNode(geometry: head); h.eulerAngles.x = .pi / 2; return h
+        }()
+        let k = size / 0.018; n.scale = SCNVector3(k, k, k)
+        n.position = SCNVector3(x, y, Float(z))
         return n
     }
 
-    /// A screw head on a front face (piece-local x, y; z is the face).
-    private static func screw(x: Float, y: Float = 0, z: Double) -> SCNNode {
-        let head = SCNCylinder(radius: 0.022, height: 0.012); head.radialSegmentCount = 16
-        head.materials = [darkMetal]
-        let n = SCNNode(geometry: head)
-        n.eulerAngles.x = .pi / 2
-        n.position = SCNVector3(x, y, Float(z + 0.004))
-        return n
+    /// A round solid turned on a lathe round z: `profile` points (radius, z) with their outward normals (nr, nz), from
+    /// the back to the front; repeat a point with a new normal for a hard edge. u goes round, v along the profile.
+    static func revolve(_ profile: [(r: Float, z: Float, nr: Float, nz: Float)], segments: Int = 64) -> SCNGeometry {
+        var verts: [SCNVector3] = [], norms: [SCNVector3] = [], uvs: [CGPoint] = [], idx: [Int32] = []
+        let rows = Int32(segments + 1)
+        for (j, p) in profile.enumerated() {
+            for i in 0...segments {
+                let a = Float(i) / Float(segments) * 2 * .pi, c = cos(a), s = sin(a)
+                verts.append(SCNVector3(p.r * c, p.r * s, p.z)); norms.append(SCNVector3(p.nr * c, p.nr * s, p.nz))
+                uvs.append(CGPoint(x: Double(i) / Double(segments), y: Double(j) / Double(max(1, profile.count - 1))))
+            }
+        }
+        for j in 0..<Int32(profile.count - 1) {
+            for i in 0..<Int32(segments) {
+                let a = j * rows + i, b = a + 1, c = a + rows, d = c + 1
+                idx += [a, b, c, b, d, c]                             // counter-clockwise seen from outside
+            }
+        }
+        return SCNGeometry(sources: [SCNGeometrySource(vertices: verts), SCNGeometrySource(normals: norms), SCNGeometrySource(textureCoordinates: uvs)],
+                           elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
     }
 
     static func node(for p: Pad) -> SCNNode {
         let tint = PadArt.color(p), depth = RoomLook.pegDepth, t = Rules.thickness / SceneMapping.unit
         let node = SCNNode()
         switch p.kind {
-        case .bar:                                                     // a painted block on one peg, two screws on its face
+        case .bar:                                                     // a lacquered block on one peg, two brass screws on its face
             let L = Notes.barLength(p.note) / SceneMapping.unit
-            let box = SCNBox(width: CGFloat(L), height: CGFloat(t), length: CGFloat(depth), chamferRadius: CGFloat(t * 0.3))
-            box.chamferSegmentCount = 4
-            box.materials = [paint(tint)]
+            let box = SCNBox(width: CGFloat(L), height: CGFloat(t), length: CGFloat(depth), chamferRadius: CGFloat(t * 0.26))
+            box.chamferSegmentCount = 6
+            box.materials = [paint(tint, grainScale: L / 1.2)]
             node.geometry = box
             node.addChildNode(peg(from: -depth / 2))
-            for sx in [-0.3, 0.3] { node.addChildNode(screw(x: Float(L * sx), z: depth / 2)) }
+            for sx in [-0.3, 0.3] { node.addChildNode(screw(x: Float(L * sx), z: depth / 2 + 0.001)) }
             node.eulerAngles.z = Float(-p.angle)                       // engine angles turn clockwise on screen (y down)
-        case .bumper:                                                  // a painted knob with a rubber ring round its rim
-            let r = Notes.bumperRadius(p.note) / SceneMapping.unit, tyre = 0.028
-            let knob = SCNCylinder(radius: CGFloat(r - tyre * 0.7), height: CGFloat(depth)); knob.radialSegmentCount = 48
-            knob.materials = [paint(tint)]
-            node.geometry = knob
-            let ring = SCNTorus(ringRadius: CGFloat(r - tyre), pipeRadius: CGFloat(tyre)); ring.ringSegmentCount = 64; ring.pipeSegmentCount = 12
-            ring.materials = [rubber]
-            node.addChildNode(SCNNode(geometry: ring))                 // the torus already lies round the cylinder's axis
-            for part in [peg(from: -depth / 2, radius: 0.04), screw(x: 0, z: depth / 2)] {
-                part.eulerAngles.x = 0                                 // the knob is turned so its local y points at the camera:
-                part.position = SCNVector3(0, part.position.z, 0)      // a part's depth (z) goes along that y instead
-                node.addChildNode(part)
+        case .bumper:                                                  // a lacquered knob with a domed face, a rubber tyre and a brass cap
+            let r = Float(Notes.bumperRadius(p.note) / SceneMapping.unit), tyre: Float = 0.03, d = Float(depth)
+            let k = r - tyre * 0.6, front = d / 2 - 0.03, dome: Float = 0.05
+            var profile: [(r: Float, z: Float, nr: Float, nz: Float)] = [(0, -d / 2, 0, -1), (k, -d / 2, 0, -1), (k, -d / 2, 1, 0), (k, front, 1, 0)]
+            for i in 0...12 {                                          // the dome: a quarter ellipse to the middle of the face
+                let a = Float(i) / 12 * .pi / 2, nr = cos(a) / k, nz = sin(a) / dome, l = (nr * nr + nz * nz).squareRoot()
+                profile.append((k * cos(a), front + dome * sin(a), nr / l, nz / l))
             }
-            node.eulerAngles.x = .pi / 2                               // the knob's round face looks at the camera
+            let knob = Self.revolve(profile, segments: 72)
+            knob.materials = [paint(tint, grainScale: 2)]
+            node.geometry = knob
+            let ring = SCNTorus(ringRadius: CGFloat(r - tyre), pipeRadius: CGFloat(tyre)); ring.ringSegmentCount = 72; ring.pipeSegmentCount = 14
+            ring.materials = [rubber]
+            let tyreNode = SCNNode(geometry: ring); tyreNode.eulerAngles.x = .pi / 2; tyreNode.position.z = 0.01   // round the rim, facing the camera
+            node.addChildNode(tyreNode)
+            node.addChildNode(peg(from: -depth / 2, radius: 0.03))
+            node.addChildNode(screw(x: 0, z: Double(front + dome) - 0.004, size: 0.035))
         case .ramp:
             let track = rails(for: p, tint: tint)
             node.geometry = track.rails
@@ -332,7 +401,7 @@ final class Course3D {
             }
         }
         let u = SceneMapping.unit, front = line(lift, z: spread / u), back = line(lift, z: -spread / u), spine = line(-3, z: 0)
-        let mat = paint(tint)
+        let mat = paint(tint, enamel: true)
         let geo = tube([front, back], radius: Float(railR / u)); geo.materials = [mat]     // the same material glows on a hit
         var parts: [SCNNode] = []
         for end in [front.first!, front.last!, back.first!, back.last!] {                   // ball ends, painted like the rails
@@ -381,22 +450,27 @@ final class Course3D {
                            elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
     }
 
+    /// The spun brass funnel on its arm from the wall (Parts/hopper).
     private static func hopper(x: Double, y: Double) -> SCNNode {
-        let cone = SCNCone(topRadius: 0.26, bottomRadius: 0.09, height: 0.22); cone.radialSegmentCount = 40
-        cone.materials = [darkMetal]
-        let n = SCNNode(geometry: cone); n.position = SceneMapping.scene(x: x, y: y - 33)
-        n.addChildNode(peg(from: 0, radius: 0.03))                    // from inside the funnel back to the wall
-        n.castsShadow = false                                         // once the camera (and light) follow the marble down, its shadow was thrown huge across the wall
+        let n = Parts.model("hopper") ?? {
+            let cone = SCNCone(topRadius: 0.26, bottomRadius: 0.09, height: 0.22); cone.radialSegmentCount = 40; cone.materials = [brass]
+            return SCNNode(geometry: cone)
+        }()
+        n.position = SceneMapping.scene(x: x, y: y - 33)
+        n.enumerateHierarchy { c, _ in c.castsShadow = false }        // once the camera (and light) follow the marble down, its shadow was thrown huge across the wall
         return n
     }
 
+    /// A challenge's target: a brass bezel round a glowing gold ring (Parts/goal), gently pulsing.
     private static func cup(x: Double, y: Double) -> SCNNode {
-        let ring = SCNTorus(ringRadius: CGFloat(Challenge.cupRadius / SceneMapping.unit), pipeRadius: 0.025)
-        let m = SCNMaterial(); m.lightingModel = .physicallyBased; m.diffuse.contents = PadArt.beatGold
-        m.emission.contents = PadArt.beatGold; m.emission.intensity = 1.2; m.metalness.contents = 0.8
-        ring.materials = [m]
-        let n = SCNNode(geometry: ring); n.position = SceneMapping.scene(x: x, y: y); n.eulerAngles.x = .pi / 2
-        n.runAction(.repeatForever(.sequence([.scale(to: 1.12, duration: 0.7), .scale(to: 1, duration: 0.7)])))
+        let n = Parts.model("goal") ?? {
+            let ring = SCNTorus(ringRadius: CGFloat(Challenge.cupRadius / SceneMapping.unit), pipeRadius: 0.025); ring.materials = [goalGlow]
+            let t = SCNNode(geometry: ring); t.eulerAngles.x = .pi / 2; return t
+        }()
+        let k = Float(Challenge.cupRadius / SceneMapping.unit / 0.34)   // the model is 0.34 across the ring's middle
+        n.scale = SCNVector3(k, k, 1)
+        n.position = SceneMapping.scene(x: x, y: y)
+        n.runAction(.repeatForever(.sequence([.scale(to: CGFloat(k) * 1.08, duration: 0.7), .scale(to: CGFloat(k), duration: 0.7)])))
         return n
     }
 
@@ -477,7 +551,7 @@ final class Course3D {
             node.runAction(.sequence([.customAction(duration: d) { n, t in
                 let u = Float(t) / Float(d), k = 0.13 * exp(-5 * u) * cos(17 * u)    // a quick damped spring
                 // bars squash across their thickness and stretch along; bumpers (turned to face the camera) swell round
-                n.scale = bar ? SCNVector3(1 + k * 0.4, 1 - k, 1) : SCNVector3(1 + k, 1, 1 + k)
+                n.scale = bar ? SCNVector3(1 + k * 0.4, 1 - k, 1) : SCNVector3(1 + k, 1 + k, 1)
             }, .run { $0.scale = SCNVector3(1, 1, 1) }]), forKey: "squash")
         }
         let sparks = SCNParticleSystem()
@@ -495,4 +569,53 @@ struct Course3DView: UIViewRepresentable {
     let room: Course3D
     func makeUIView(context: Context) -> SCNView { room.view }
     func updateUIView(_ uiView: SCNView, context: Context) {}
+}
+
+/// The course's parts made in Blender (tools/blender_parts.py export): MarbleJam/Parts/<name>.obj, loaded once and copied
+/// for each use, with the app's own materials put on by the names Blender gave them. Also the wood grain for the lacquer.
+enum Parts {
+    private static let folder = Bundle.main.url(forResource: "Parts", withExtension: nil)
+    private static var models: [String: SCNNode] = [:]
+    private static var grains: [String: UIImage] = [:]
+
+    static func model(_ name: String) -> SCNNode? {
+        if let m = models[name] { return m.clone() }
+        guard let url = folder?.appendingPathComponent("\(name).obj"), FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let scene = SCNScene(mdlAsset: MDLAsset(url: url))
+        let root = SCNNode()
+        for c in scene.rootNode.childNodes { root.addChildNode(c) }
+        root.enumerateHierarchy { n, _ in
+            guard let g = n.geometry else { return }
+            g.materials = g.materials.map { material(named: $0.name ?? "") }
+        }
+        models[name] = root
+        return root.clone()
+    }
+
+    private static func material(named name: String) -> SCNMaterial {
+        switch name {
+        case "steel": Course3D.steel
+        case "dark": Course3D.darkMetal
+        case "rubber": Course3D.rubber
+        case "goal-glow": Course3D.goalGlow
+        case "goal-halo": Course3D.goalHalo
+        default: Course3D.brass
+        }
+    }
+
+    /// The grain picture tinted with `colour` (multiplied), made once per colour.
+    static func grain(_ colour: UIColor) -> UIImage? {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        colour.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let key = String(format: "%.3f-%.3f-%.3f", r, g, b)
+        if let i = grains[key] { return i }
+        guard let url = folder?.appendingPathComponent("grain.png"), let grey = UIImage(contentsOfFile: url.path) else { return nil }
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
+        let i = UIGraphicsImageRenderer(size: grey.size, format: format).image { ctx in
+            colour.setFill(); ctx.fill(CGRect(origin: .zero, size: grey.size))
+            grey.draw(in: CGRect(origin: .zero, size: grey.size), blendMode: .multiply, alpha: 1)
+        }
+        grains[key] = i
+        return i
+    }
 }
