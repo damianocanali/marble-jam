@@ -1,4 +1,5 @@
 import SceneKit
+import SwiftUI
 import XCTest
 @testable import MarbleJam
 
@@ -104,5 +105,73 @@ final class LookSnapshotTests: XCTestCase {
         let sky = band(frame, from: 0, to: 0.2), whole = band(frame, from: 0, to: 1)
         XCTAssertGreaterThan(0.3 * sky.r + 0.59 * sky.g + 0.11 * sky.b, 0.06, "the background stays behind the show camera (and the video), not black: \(sky)")
         XCTAssertGreaterThan(whole.spread, 0.03, "the frame shows the background picture, not a flat colour: \(whole)")
+    }
+
+    /// The live game screen: the 3D room's view over a vivid colour standing in for the 2D Backdrop. Where there's no
+    /// course the colour must show through (a non-see-through view would hide every background); the pieces still draw.
+    func testTheGameScreenShowsTheBackgroundThroughTheRoom() async throws {
+        guard let windowScene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            throw XCTSkip("no window scene")
+        }
+        let room = self.room(skin: Skins.classic)
+        room.drivesView = true
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = UIHostingController(rootView: ZStack {
+            Color(red: 1, green: 0, blue: 1)
+            Course3DView(room: room)
+        }.ignoresSafeArea())
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let size = window.bounds.size
+        for _ in 0..<30 {
+            room.update(camY: 0, viewSize: size, playing: false, marbleAt: (course.dropX, course.dropY), marbleVisible: false)
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let shot = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        log("screen", shot)
+        let bottom = band(shot, from: 0.88, to: 1)
+        XCTAssertTrue(bottom.r > 0.7 && bottom.g < 0.25 && bottom.b > 0.7, "the backdrop shows through the 3D room: \(bottom)")
+        guard let cg = shot.cgImage else { return XCTFail("no picture") }
+        let w = cg.width, h = cg.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var pieces = 0
+        for i in stride(from: 0, to: px.count, by: 4) where px[i + 1] > 110 { pieces += 1 }   // green is near 0 in the magenta
+        XCTAssertGreaterThan(Double(pieces) / Double(w * h), 0.002, "the room's pieces are drawn on the game screen")
+    }
+
+    /// A sheet of skins: each one's store drawing next to its waiting 3D marble (close-up at phone resolution), to look at.
+    func testSkinSheet() {
+        let ids = ["classic", "catseye", "emerald", "earth", "saturn", "soccer", "eightball", "lollipop", "diamond", "panda"]
+        let k = view.width / Rules.width, cell: CGFloat = 110
+        var pairs: [(UIImage, UIImage)] = []
+        for id in ids {
+            guard let skin = Skins.skin(id) else { continue }
+            let r = room(skin: skin)
+            r.update(camY: 0, viewSize: view, playing: false, marbleAt: (course.dropX, course.dropY), marbleVisible: false, step: 1 / 60)
+            let big = render(r, size: CGSize(width: view.width * 3, height: view.height * 3))
+            let close = crop(big, centre: CGPoint(x: course.dropX * k * 3, y: course.dropY * k * 3), side: 66)
+            let flat = UIGraphicsImageRenderer(size: CGSize(width: cell, height: cell)).image { c in
+                UIColor(white: 0.2, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: 0, width: cell, height: cell))
+                c.cgContext.translateBy(x: cell * 0.2, y: cell * 0.2); skin.draw(c.cgContext, cell * 0.6)
+            }
+            pairs.append((flat, close))
+        }
+        let rows = (pairs.count + 1) / 2, sheet = CGSize(width: cell * 4 + 30, height: CGFloat(rows) * (cell + 10))
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let picture = UIGraphicsImageRenderer(size: sheet, format: format).image { c in
+            UIColor.black.setFill(); c.fill(CGRect(origin: .zero, size: sheet))
+            for (i, pair) in pairs.enumerated() {
+                let x = CGFloat(i % 2) * (cell * 2 + 30), y = CGFloat(i / 2) * (cell + 10)
+                pair.0.draw(in: CGRect(x: x, y: y, width: cell, height: cell))
+                pair.1.draw(in: CGRect(x: x + cell, y: y, width: cell, height: cell))
+            }
+        }
+        log("skins", picture, quality: 0.8)
     }
 }
