@@ -255,7 +255,7 @@ final class Course3D {
             let w = image.size.width * s, ih = image.size.height * s
             image.draw(in: CGRect(x: (size.width - w) / 2, y: (size.height - ih) / 2, width: w, height: ih))
             UIColor(white: 0, alpha: CGFloat(tint)).setFill()
-            r.fill(CGRect(origin: .zero, size: size))
+            r.fill(CGRect(origin: .zero, size: size), blendMode: .normal)   // plain fill(_:) copies: it wiped the picture to black
         }
     }
 
