@@ -195,12 +195,21 @@ def render_one(sid):
     save(f"marble-{sid}.png", col, mask)
     return sid
 
+def write_manifest():
+    """MarbleJamMarbles/manifest.json: every skin's gloss layer ("glass" or "solid"), read by the app (MarbleArt)."""
+    import json
+    from skins_art import SKINS, BLENDER
+    kinds = {sid: ("glass" if sid in BLENDER else kind) for sid, (kind, _) in SKINS.items()}
+    with open(os.path.join(OUT, "manifest.json"), "w") as f:
+        json.dump({"gloss": kinds}, f, indent=1, sort_keys=True)
+
 def main(ids):
     from multiprocessing import Pool
     from skins_art import SKINS, BLENDER
     os.makedirs(OUT, exist_ok=True)
     for kind in ("glass", "solid"):
         save(f"gloss-{kind}.png", gloss(kind))
+    write_manifest()
     todo = [s for s in SKINS if s in ids] if ids else [s for s in SKINS if s not in BLENDER]
     with Pool(min(len(todo), os.cpu_count() or 1)) as pool:
         for sid in pool.imap_unordered(render_one, todo):

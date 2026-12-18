@@ -24,7 +24,8 @@ enum SceneMapping {
     // The show camera: nearer the marble than the building view, seen a little from above and to the right, so the pieces
     // stand off the wall in depth. Wide enough to see the next pieces coming (the first, closer version was hard to follow).
     static let showFieldOfView: CGFloat = 28
-    static let showWidth = 680.0                             // engine points across the view at the marble's depth: about the course's width
+    static let showWidth = 520.0                             // engine points across the view at the marble's depth: about 1.3x closer than
+                                                             // the first wide version (680), so the marble and its skin read; 72% of the course
     static let showPitch = -0.15, showYaw = 0.08             // radians: looking down about 9°, from about 5° to the right
 
     /// The show camera looking straight at `target` (engine points): it sits at the centre of the view.

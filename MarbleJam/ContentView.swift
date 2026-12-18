@@ -121,6 +121,10 @@ struct ContentView: View {
             VStack {
                 HStack {
                     Spacer()
+                    Image(uiImage: MarbleArt.picture(skin, size: 144))          // your marble, big enough to see its skin
+                        .resizable().frame(width: 46, height: 46)
+                        .shadow(color: .black.opacity(0.35), radius: 3, y: 2)
+                        .accessibilityLabel("Your marble: \(skin.name)")
                     Menu {
                         ForEach(Instrument.allCases) { i in
                             Button { model.setInstrument(i) } label: { Label(i.title, systemImage: i.symbol) }

@@ -145,13 +145,17 @@ final class LookSnapshotTests: XCTestCase {
         XCTAssertGreaterThan(Double(pieces) / Double(w * h), 0.002, "the room's pieces are drawn on the game screen")
     }
 
-    /// Every skin can be put on the 3D marble and drawn for the 2D one (what choosing it in the store does).
-    func testEverySkinFitsTheMarble() {
+    /// Every skin has its rendered marble and light in the app, and goes on the 3D and the 2D marble.
+    func testEverySkinHasItsRenderedMarble() {
         let r = Course3D(); r.drivesView = false
+        let node = PadArt.marble()
         for skin in Skins.all {
-            print("MBIMG progress setSkin \(skin.id)"); fflush(stdout)
-            r.setSkin(skin)
-            XCTAssertNotNil(PadArt.texture(skin), skin.id)
+            XCTAssertNotNil(MarbleArt.body(skin.id), "marble-\(skin.id).png is bundled")
+            XCTAssertNotNil(MarbleArt.gloss(skin.id), "\(skin.id) has a gloss in manifest.json")
+            r.setSkin(skin); node.skin = skin
+            let picture = Skins.image(skin, size: 64)
+            XCTAssertEqual(picture.size.width, 64)
         }
+        XCTAssertEqual(Set(MarbleArt.glossKinds.keys), Set(Skins.all.map(\.id)), "the manifest lists exactly the skins")
     }
 }

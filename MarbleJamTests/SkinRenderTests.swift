@@ -5,12 +5,12 @@ import XCTest
 /// The chosen marble really shows in the 3D room: a close-up render of the marble changes colour with its skin.
 @MainActor
 final class SkinRenderTests: XCTestCase {
-    /// The average colour of the middle of a close-up of the 3D marble wearing `skin`. `bare`: without the glass and its shine.
+    /// The average colour of the middle of a close-up of the 3D marble wearing `skin`. `bare`: without the light on top.
     private func marbleColour(_ skin: Skin?, bare: Bool = false) -> (r: Double, g: Double, b: Double) {
         let room = Course3D()
         room.drivesView = false
         if let skin { room.setSkin(skin) }
-        if bare { for name in ["marble.glass", "marble.shine"] { room.scene.rootNode.childNode(withName: name, recursively: true)?.isHidden = true } }
+        if bare { for name in ["marble.gloss"] { room.scene.rootNode.childNode(withName: name, recursively: true)?.isHidden = true } }
         let at = (x: 360.0, y: 400.0), size = CGSize(width: 64, height: 64)
         room.update(camY: at.y - 300, viewSize: CGSize(width: 390, height: 844), playing: false, marbleAt: at, marbleVisible: true, step: 1 / 60)
         if skin == nil { room.update(camY: at.y - 300, viewSize: CGSize(width: 390, height: 844), playing: false, marbleAt: (at.x, at.y + 2000),
@@ -36,7 +36,7 @@ final class SkinRenderTests: XCTestCase {
     func testTheSkinShowsOnTheThreeDMarble() {
         let classic = marbleColour(Skins.classic), basket = marbleColour(Skins.skin("basketball")), earth = marbleColour(Skins.skin("earth"))
         let wall = marbleColour(nil), bareBasket = marbleColour(Skins.skin("basketball"), bare: true)
-        let report = "classic \(classic), basketball \(basket), earth \(earth), wall alone \(wall), basketball core without glass \(bareBasket)"
+        let report = "classic \(classic), basketball \(basket), earth \(earth), wall alone \(wall), basketball without its gloss \(bareBasket)"
         func apart(_ a: (r: Double, g: Double, b: Double), _ b: (r: Double, g: Double, b: Double)) -> Double {
             ((a.r - b.r) * (a.r - b.r) + (a.g - b.g) * (a.g - b.g) + (a.b - b.b) * (a.b - b.b)).squareRoot()
         }

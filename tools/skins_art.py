@@ -419,15 +419,15 @@ def s_lollipop(x, y, z):
     return np.where(back[..., None], hexc("#f06292"), col)
 
 def s_gumball(x, y, z):
-    col = ramp([(0, "#d81b60"), (1, "#ff6fa5")], np.clip(0.55 + 0.35 * noise(x * 2, y * 2, z * 2), 0, 1))
-    cols = [hexc(c) for c in ("#fff176", "#4fc3f7", "#ffffff", "#aed581")]
-    m, h = specks(x, y, z, 9, 0.5, 0.2, 7)
-    fc = np.zeros(x.shape + (3,))
-    for i, c in enumerate(cols):
-        fc += ((h * 977 % 1 * len(cols)).astype(int) == i)[..., None] * c
-    col = mix(col, fc, m)
-    sugar, _ = specks(x, y, z, 40, 0.3, 0.2, 2)
-    return mix(col, hexc("#ffd6e8"), sugar * 0.5)
+    """Bubblegum pink with white candy dots, under a glossy shell."""
+    col = ramp([(0, "#e0357a"), (1, "#ff77aa")], np.clip(0.55 + 0.3 * noise(x * 2, y * 2, z * 2), 0, 1))
+    p = np.stack([x, y, z], -1)
+    dots = np.zeros_like(x)
+    pts = np.concatenate([_ICO, _DOD], 0)                    # 32 evenly spread dots
+    for v in pts:
+        d = np.sqrt(np.clip(2 - 2 * (p @ v), 0, 4))
+        dots = np.maximum(dots, smooth(0.2, 0.18, d))
+    return mix(col, hexc("#fff6fa"), dots)
 
 def s_peppermint(x, y, z):
     a = ang(x, y)
@@ -437,24 +437,26 @@ def s_peppermint(x, y, z):
     return mix(col, hexc("#fdfdfd"), centre)
 
 def s_sprinkles(x, y, z):
-    base = ramp([(0, "#f8a5c2"), (1, "#ffc8dd")], np.clip(0.5 + 0.3 * noise(x * 4, y * 4, z * 4), 0, 1))
-    cols = [hexc(c) for c in ("#ffffff", "#fdd835", "#42a5f5", "#66bb6a", "#ab47bc", "#ff7043")]
+    """Pink frosting covered in big, bright sprinkles."""
+    base = ramp([(0, "#f48fb1"), (1, "#ffc1d9")], np.clip(0.5 + 0.3 * noise(x * 4, y * 4, z * 4), 0, 1))
+    cols = [hexc(c) for c in ("#ffffff", "#ffd600", "#2196f3", "#4caf50", "#9c27b0", "#ff5722", "#00bcd4")]
     col = base
-    for k in range(3):
-        gx, gy, gz = x * 5.5 + k * 3.1, y * 5.5 + k * 1.7, z * 5.5 - k * 2.3
+    for k in range(4):
+        gx, gy, gz = x * 3.6 + k * 3.1, y * 3.6 + k * 1.7, z * 3.6 - k * 2.3
         ix, iy, iz = np.floor(gx).astype(np.int64), np.floor(gy).astype(np.int64), np.floor(gz).astype(np.int64)
         h = hash3(ix, iy, iz)
         th = hash3(ix + 7, iy, iz) * math.pi
-        cx, cy, cz = 0.5, 0.5, 0.5
+        cx, cy, cz = 0.35 + 0.3 * hash3(ix + 2, iy, iz), 0.35 + 0.3 * hash3(ix, iy + 2, iz), 0.35 + 0.3 * hash3(ix, iy, iz + 2)
         dx, dy, dz = gx - ix - cx, gy - iy - cy, gz - iz - cz
-        along = dx * math.cos(0) * np.cos(th) + dy * np.sin(th)
-        across = length(dx - along * np.cos(th), dy - along * np.sin(th), dz)
-        rod = smooth(0.085, 0.065, across) * smooth(0.3, 0.27, np.abs(along)) * (h < 0.55)
+        along = dx * np.cos(th) + dy * np.sin(th)
+        across = length(dx - along * np.cos(th), dy - along * np.sin(th))      # through the cell's depth: always meets the surface
+        rod = smooth(0.075, 0.06, across) * smooth(0.27, 0.24, np.abs(along)) * (h < 0.6)
         pick = (hash3(ix, iy + 3, iz) * len(cols)).astype(int) % len(cols)
         rc = np.zeros(x.shape + (3,))
         for i, c in enumerate(cols):
             rc += (pick == i)[..., None] * c
-        col = mix(col, rc, rod)
+        shade = 0.85 + 0.15 * smooth(0.075, 0.0, across)          # rounded rods: lighter along the middle
+        col = mix(col, rc * shade[..., None], rod)
     return col
 
 _FACETS = np.random.RandomState(5).normal(size=(42, 3)); _FACETS /= np.linalg.norm(_FACETS, axis=1, keepdims=True)

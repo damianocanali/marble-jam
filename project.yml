@@ -14,6 +14,9 @@ targets:
       - path: MarbleJamBackgrounds      # made by tools/prepare_backgrounds.swift, kept out of git
         type: folder
         buildPhase: resources
+      - path: MarbleJamMarbles          # the rendered marbles: tools/render_marbles.py and tools/blender_marbles.py
+        type: folder
+        buildPhase: resources
     entitlements:
       path: MarbleJam/MarbleJam.entitlements
       properties:

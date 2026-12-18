@@ -59,13 +59,14 @@ final class SceneMappingTests: XCTestCase {
         }
     }
 
-    /// About `showWidth` points across at the target: close to the building view's width, so the drop isn't a jarring zoom.
+    /// About `showWidth` points across at the target: the marble about 1.4x its size while building (big enough to see its
+    /// skin), not a jarring zoom.
     func testShowCameraIsCloseUp() {
         let size = CGSize(width: 402, height: 874), t = (x: 360.0, y: 1000.0), half = SceneMapping.showWidth / 2
         let s = project(SceneMapping.showCamera(target: t, viewSize: size), size, [(t.x - half, t.y), (t.x + half, t.y)])
         let across = Double(s[1].x - s[0].x)
         XCTAssertEqual(across, Double(size.width), accuracy: Double(size.width) * 0.15)
         let marble = across / SceneMapping.showWidth * 2 * Rules.radius, building = Double(size.width) / Rules.width * 2 * Rules.radius
-        XCTAssertEqual(marble / building, 1, accuracy: 0.2, "about the same size as while building")
+        XCTAssertEqual(marble / building, 1.38, accuracy: 0.12, "the marble reads bigger while playing, but it's no jarring zoom")
     }
 }

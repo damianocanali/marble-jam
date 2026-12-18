@@ -331,8 +331,28 @@ def gold_star():
     glitter(2, 80, "#ffe082")
 
 def leaf():
-    badge_marble("#ffd9a8", maple_pts(), "#d84315", 0.05, 0.62, (0, 0, 0), at=(0, 0.05, -0.05))
-    flecks("seeds", mat_paint("s", srgb("#ffb300"), 0.4), 30, 0.8, 0.02, seed=6)
+    badge_marble("#f0a040", maple_pts(), "#c62828", 0.09, 0.68, (0, 0, 0), at=(0, 0.05, -0.08))
+    flecks("seeds", mat_paint("s", srgb("#ffd54f"), 0.3, emit=0.3), 40, 0.82, 0.02, seed=6)
+
+def rainbow():
+    """Clear glass round a core striped in the rainbow, the stripes gently twisted."""
+    sphere("glass", 1, mat_glass("g", srgb("#f4f8ff")))
+    m = bpy.data.materials.new("rb"); m.use_nodes = True
+    nt = m.node_tree; b = nt.nodes["Principled BSDF"]; b.inputs["Roughness"].default_value = 0.3
+    b.inputs["Emission Strength"].default_value = 0.45
+    tc = nt.nodes.new("ShaderNodeTexCoord"); wave = nt.nodes.new("ShaderNodeTexWave")
+    wave.bands_direction = "Z"; wave.wave_profile = "SAW"; wave.inputs["Scale"].default_value = 0.3
+    wave.inputs["Distortion"].default_value = 1.2; wave.inputs["Detail"].default_value = 0
+    ramp = nt.nodes.new("ShaderNodeValToRGB"); ramp.color_ramp.interpolation = "CONSTANT"; els = ramp.color_ramp.elements
+    cols = ["#e53935", "#fb8c00", "#fdd835", "#43a047", "#1e88e5", "#8e24aa"]
+    els[0].position, els[0].color = 0.0, (*srgb(cols[0]), 1)
+    els[1].position, els[1].color = 5 / 6, (*srgb(cols[5]), 1)
+    for i in range(1, 5):
+        e = els.new(i / 6); e.color = (*srgb(cols[i]), 1)
+    nt.links.new(tc.outputs["Object"], wave.inputs["Vector"]); nt.links.new(wave.outputs["Fac"], ramp.inputs[0])
+    nt.links.new(ramp.outputs[0], b.inputs["Base Color"]); nt.links.new(ramp.outputs[0], b.inputs["Emission Color"])
+    core = sphere("core", 0.72, m)
+    core.rotation_euler = (math.radians(-10), math.radians(20), 0)
 
 def clover():
     sphere("glass", 1, mat_glass("g", srgb("#d9f5dc")))
@@ -351,11 +371,11 @@ def colours_swirl(glass_hex, cols, roll=25, width=0.42, turns=0.85):
     return lambda: swirl(glass_hex, cols, roll, width, turns)
 
 DESIGNS = {
-    "classic": colours_swirl("#a9cfff", ["#ffffff", "#e3f1ff"], 25, 0.36),
+    "classic": colours_swirl("#6fa6ff", ["#ffffff", "#ffffff"], 25, 0.4),
     "mint": colours_swirl("#7fe3bd", ["#ffffff", "#c8ffe4", "#ffffff"], -20, 0.36),
     "sunny": colours_swirl("#ffd23f", ["#ff6f00", "#ffffff", "#ff8f00"], 20, 0.36),
     "ocean": colours_swirl("#2f6fe0", ["#ffffff", "#5ee3f0", "#ffffff", "#9cf0f7"], -15, 0.3),
-    "rainbow": colours_swirl("#f2f7ff", ["#e53935", "#fb8c00", "#fdd835", "#43a047", "#1e88e5", "#8e24aa"], 20, 0.26, 0.75),
+    "rainbow": rainbow,
     "ruby": ruby,
     "gold": gold_star,
     "leaf": leaf,

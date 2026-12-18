@@ -27,7 +27,7 @@ final class Course3D {
     private var backdrop: (image: UIImage, tint: Double)?
     /// The plaster wall is showing (no background chosen): guides are drawn in dark ink on it.
     private(set) var showsPlaster = true
-    private let marble = SCNNode(), marbleCore = SCNNode()
+    private let marble = SCNNode(), marbleFace = SCNNode(), marbleBody = SCNNode(), marbleGloss = SCNNode()
     /// While a song plays the background gets darker and softly blurred, so the run stands out (the game and the video).
     static let playDarkening = 0.25
     static let playBlur = 6.0                                    // points, on a phone-wide view (scaled for the video)
@@ -97,13 +97,24 @@ final class Course3D {
 
         root.addChildNode(pieces)
 
+        // The marble is its rendered picture (MarbleArt), exactly what the Store shows, on a card that always faces the
+        // camera: the body turns as it rolls, the light on top stays put. An unseen ball of the same size casts its shadow.
         let R = CGFloat(Rules.radius / SceneMapping.unit)               // the same size as the engine's marble, so it touches what it hits
-        let body = SCNSphere(radius: R * 0.995); body.segmentCount = 48; body.materials = [Self.glassBody()]
-        let shell = SCNSphere(radius: R); shell.segmentCount = 64; shell.materials = [Self.glassShine()]
-        let bodyNode = SCNNode(geometry: body), shellNode = SCNNode(geometry: shell)
-        bodyNode.name = "marble.glass"; shellNode.name = "marble.shine"  // found by name in the skin render test
-        bodyNode.renderingOrder = 10; shellNode.renderingOrder = 11; shellNode.castsShadow = false
-        marble.addChildNode(marbleCore); marble.addChildNode(bodyNode); marble.addChildNode(shellNode)
+        marbleFace.constraints = [SCNBillboardConstraint()]
+        for (node, order) in [(marbleBody, 20), (marbleGloss, 21)] {
+            let card = SCNPlane(width: 2 * R, height: 2 * R), m = SCNMaterial()
+            m.lightingModel = .constant; m.writesToDepthBuffer = false; m.isDoubleSided = false
+            m.diffuse.mipFilter = .linear; m.diffuse.minificationFilter = .linear
+            card.materials = [m]
+            node.geometry = card; node.renderingOrder = order; node.castsShadow = false
+            node.position = SCNVector3(0, 0, Float(R * 0.65) + Float(order - 20) * 0.0005)  // toward the camera: what's behind the ball stays behind it
+            marbleFace.addChildNode(node)
+        }
+        marbleBody.name = "marble.body"; marbleGloss.name = "marble.gloss"
+        let caster = SCNSphere(radius: R); caster.segmentCount = 24
+        let cm = SCNMaterial(); cm.colorBufferWriteMask = []; cm.writesToDepthBuffer = false; caster.materials = [cm]
+        let shadow = SCNNode(geometry: caster); shadow.castsShadow = true; shadow.name = "marble.shadow"
+        marble.addChildNode(marbleFace); marble.addChildNode(shadow)
         setSkin(Skins.classic)
         root.addChildNode(marble)
     }
@@ -144,79 +155,12 @@ final class Course3D {
 
     // MARK: marble
 
-    /// The marble is clear glass; the skin is what's inside it. Classic: an ice-blue cat's eye. Others: their pattern as the core.
+    /// Puts on the skin's rendered marble (the Store's picture); without art, its drawing.
     func setSkin(_ s: Skin) {
-        marbleCore.childNodes.forEach { $0.removeFromParentNode() }
-        let R = CGFloat(Rules.radius / SceneMapping.unit)
-        if s.id == Skins.classic.id {
-            marbleCore.addChildNode(Self.catsEye(colors: [UIColor(red: 0.42, green: 0.7, blue: 1, alpha: 1), UIColor(red: 0.85, green: 0.95, blue: 1, alpha: 1)], radius: R))
-        } else {
-            let core = SCNSphere(radius: R * 0.93); core.segmentCount = 48
-            let m = SCNMaterial(); m.lightingModel = .physicallyBased
-            let art = Self.skinTexture(s)
-            m.diffuse.contents = art; m.roughness.contents = 0.35; m.metalness.contents = 0
-            m.emission.contents = art; m.emission.intensity = 0.35     // its own colours glow a little, like the store's tile
-            core.materials = [m]
-            marbleCore.addChildNode(SCNNode(geometry: core))
-        }
-    }
-
-    /// The glass's highlight and bright rim, added on top of whatever is behind it (it never darkens). Only the edge and a small
-    /// hot spot shine, so the skin inside stays clear: reflecting the whole room across the face washed it out to white.
-    private static func glassShine() -> SCNMaterial {
-        let m = SCNMaterial(); m.lightingModel = .phong
-        m.diffuse.contents = UIColor.black; m.ambient.contents = UIColor.black
-        m.specular.contents = UIColor(white: 0.9, alpha: 1); m.shininess = 120  // a small, sharp highlight from the key light
-        m.blendMode = .add; m.writesToDepthBuffer = false
-        m.shaderModifiers = [.fragment: """
-        float facing = saturate(dot(normalize(_surface.normal), normalize(_surface.view)));
-        float rim = pow(1.0 - facing, 3.0);
-        _output.color.rgb += float3(rim * 0.55);
-        """]                                                          // bright only where the glass curves away: the rim
-        return m
-    }
-
-    /// The glass itself: a faint, cool tint over the core, multiplied in so it can only darken (unlit). A lit, near-white body
-    /// at transparency 0.16 rendered opaque and clipped to white under the key light, hiding the skin for every marble.
-    private static func glassBody() -> SCNMaterial {
-        let m = SCNMaterial(); m.lightingModel = .constant
-        m.diffuse.contents = UIColor(red: 0.9, green: 0.95, blue: 1, alpha: 1)
-        m.blendMode = .multiply; m.writesToDepthBuffer = false
-        return m
-    }
-
-    /// Four twisted vanes crossing in the middle: the classic cat's-eye marble.
-    private static func catsEye(colors: [UIColor], radius R: CGFloat) -> SCNNode {
-        let h = R * 0.8, w = R * 0.42
-        let path = UIBezierPath()
-        path.move(to: CGPoint(x: 0, y: -h))
-        path.addCurve(to: CGPoint(x: 0, y: h), controlPoint1: CGPoint(x: w * 1.6, y: -h * 0.35), controlPoint2: CGPoint(x: -w * 0.5, y: h * 0.55))
-        path.addCurve(to: CGPoint(x: 0, y: -h), controlPoint1: CGPoint(x: -w * 1.6, y: h * 0.35), controlPoint2: CGPoint(x: w * 0.5, y: -h * 0.55))
-        path.close()
-        path.flatness = R * 0.01                                      // the default is for points; the marble is a tenth of a unit
-        let node = SCNNode()
-        for k in 0..<4 {
-            let shape = SCNShape(path: path, extrusionDepth: R * 0.06)
-            let m = SCNMaterial(); m.lightingModel = .physicallyBased
-            let color = colors[k % colors.count]
-            m.diffuse.contents = color; m.roughness.contents = 0.4; m.emission.contents = color; m.emission.intensity = 0.25
-            shape.materials = [m]
-            let vane = SCNNode(geometry: shape); vane.eulerAngles.y = Float(k) * .pi / 4
-            node.addChildNode(vane)
-        }
-        return node
-    }
-
-    /// The skin's drawing filling a square (a little enlarged so its round edge leaves no corners), for wrapping round the core.
-    private static func skinTexture(_ s: Skin) -> UIImage {
-        let n: CGFloat = 256
-        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
-        return UIGraphicsImageRenderer(size: CGSize(width: n, height: n), format: format).image { r in
-            let c = r.cgContext
-            c.setFillColor(UIColor.white.cgColor); c.fill(CGRect(x: 0, y: 0, width: n, height: n))
-            c.translateBy(x: -n * 0.21, y: -n * 0.21)
-            s.draw(c, n * 1.42)
-        }
+        let body = MarbleArt.body(s.id), gloss = MarbleArt.gloss(s.id)
+        marbleBody.geometry?.firstMaterial?.diffuse.contents = body ?? Skins.image(s, size: 192)
+        marbleGloss.geometry?.firstMaterial?.diffuse.contents = body == nil ? nil : gloss
+        marbleGloss.isHidden = body == nil || gloss == nil
     }
 
     // MARK: wall
@@ -493,7 +437,7 @@ final class Course3D {
         wall.position = SCNVector3(0, (lookY / 2).rounded() * 2, Float(RoomLook.wallZ))   // centred on the view, moved in whole plaster tiles
         marble.position = SceneMapping.scene(x: p.x, y: p.y)
         marble.opacity = 1                                            // the skin shows in full, waiting or rolling (0.6 made it a faint ghost)
-        marbleCore.eulerAngles.z = Float(-spin)                       // scene z points at the camera: clockwise is negative
+        marbleBody.eulerAngles.z = Float(-spin)                       // the card's z points at the camera: clockwise is negative
         setEffects(RoomLook.cinematic && playBlend > 0.5, eye: pose.position, target: show)
         SCNTransaction.commit()
     }
