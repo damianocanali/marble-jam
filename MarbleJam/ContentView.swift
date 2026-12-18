@@ -121,6 +121,10 @@ struct ContentView: View {
             VStack {
                 HStack {
                     Spacer()
+                    Image(uiImage: MarbleArt.picture(skin, size: 144))          // your marble, big enough to see its skin
+                        .resizable().frame(width: 46, height: 46)
+                        .shadow(color: .black.opacity(0.35), radius: 3, y: 2)
+                        .accessibilityLabel("Your marble: \(skin.name)")
                     Menu {
                         ForEach(Instrument.allCases) { i in
                             Button { model.setInstrument(i) } label: { Label(i.title, systemImage: i.symbol) }
@@ -164,7 +168,14 @@ struct ContentView: View {
                 .transition(.opacity)
             }
         }
-        .background { Backdrop(option: background) }
+        .background {
+            ZStack {                                                             // seen through the 3D room, and in Classic 2D
+                Backdrop(option: background)
+                    .blur(radius: model.playing ? Course3D.playBlur : 0, opaque: true)
+                Color.black.opacity(model.playing && background != nil ? Course3D.playDarkening : 0).ignoresSafeArea()
+            }
+            .animation(.easeInOut(duration: 1.2), value: model.playing)          // softer and darker while playing: the run stands out
+        }
         .onAppear {
             scene.model = model; scene.marbleGlow = theme.marbleGlow.uiColor; scene.skin = skin
             room.setSkin(skin); room.reduceMotion = reduceMotion
@@ -178,7 +189,7 @@ struct ContentView: View {
         }
         .onDisappear { exportTask?.cancel() }
         .sheet(item: $sharing, onDismiss: { try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("Marble Beats.mp4")) }) { v in
-            ShareSheet(items: [v.url]).presentationDetents([.medium, .large])
+            ShareVideoView(url: v.url) { sharing = nil }                       // Photos, Instagram, YouTube or the share sheet
         }
         .alert("Ask a grown-up", isPresented: $askingGrownUp) {
             TextField("Answer", text: $answer).keyboardType(.numberPad)

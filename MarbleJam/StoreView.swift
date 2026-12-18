@@ -137,8 +137,22 @@ struct StoreView: View {
             }
             HStack(spacing: 10) {
                 ForEach(Skins.all.filter { $0.unlock == .pack(pack.id) }) { s in
-                    Image(uiImage: Self.picture(s)).resizable().frame(width: 52, height: 52).accessibilityLabel(s.name)
+                    if bought {                                               // an owned pack's marbles are picked right here
+                        Button { skinID = s.id } label: {
+                            Image(uiImage: Self.picture(s)).resizable().frame(width: 52, height: 52)
+                                .overlay(Circle().stroke(theme.accent.color, lineWidth: s.id == skinID ? 3 : 0).padding(-4))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(s.name)\(s.id == skinID ? ", in use" : "")").accessibilityHint("Use this marble")
+                    } else {
+                        Image(uiImage: Self.picture(s)).resizable().frame(width: 52, height: 52).accessibilityLabel(s.name)
+                    }
                 }
+            }
+            if bought {
+                Text(Skins.all.contains { $0.unlock == .pack(pack.id) && $0.id == skinID } ? "In use. Tap another marble to switch."
+                     : "Tap a marble to use it.")
+                    .font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(muted)
             }
         }
         .padding(14)

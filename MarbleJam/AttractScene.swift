@@ -23,7 +23,7 @@ final class AttractScene: SKScene {
     var marbleGlow: UIColor = Theme.standard.marbleGlow.uiColor
     var skin: Skin = Skins.classic
 
-    private struct Ball { let node: SKShapeNode; let start: TimeInterval; var hit: Int }
+    private struct Ball { let node: MarbleNode; let start: TimeInterval; var hit: Int }
 
     private let world = SKNode(), padLayer = SKNode(), fxLayer = SKNode()
     private var course: Course?
@@ -69,7 +69,7 @@ final class AttractScene: SKScene {
         }
         for i in balls.indices {
             let t = now - balls[i].start, p = run.position(at: min(t, run.duration))
-            balls[i].node.position = CGPoint(x: p.x, y: p.y)
+            balls[i].node.position = CGPoint(x: p.x, y: p.y); balls[i].node.spin = run.spin(at: min(t, run.duration))
             while balls[i].hit < run.hits.count, run.hits[balls[i].hit].time <= t {
                 let h = run.hits[balls[i].hit]
                 PadArt.flash(padNodes[h.pad], color: PadArt.color(c.pads[h.pad]), at: CGPoint(x: h.x, y: h.y), sparksIn: fxLayer)

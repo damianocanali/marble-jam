@@ -9,8 +9,8 @@ final class RunScene: SKScene {
     private let world = SKNode(), guideLayer = SKNode(), padLayer = SKNode(), fxLayer = SKNode()
     private let marble = PadArt.marble()
     /// The marble's outline and glow: the holiday tint, or ice blue.
-    var marbleGlow: UIColor = Theme.standard.marbleGlow.uiColor { didSet { marble.strokeColor = marbleGlow } }
-    var skin: Skin = Skins.classic { didSet { marble.fillTexture = PadArt.texture(skin) } }
+    var marbleGlow: UIColor = Theme.standard.marbleGlow.uiColor { didSet { marble.glow = marbleGlow } }
+    var skin: Skin = Skins.classic { didSet { marble.skin = skin } }
     private var padNodes: [SKShapeNode] = []
     private var seenVersion = -1
     private var camY = 0.0                      // world y at the top of the screen; placed under the header once the size is known
@@ -26,7 +26,11 @@ final class RunScene: SKScene {
     private var lastBeats: [UUID: Engine.BeatState] = [:]      // to feel the moment a dragged pad lands on the beat
 
     private var base: Double { max(0.01, Double(size.width) / Rules.width) }
-    private var viewHeight: Double { Double(size.height) / base }
+    /// While a song plays the view moves in closer around the marble (the 3D show camera does the same), so the marble
+    /// and its skin read bigger; building, it's 1 and the whole course width shows.
+    static let playZoom = 1.3
+    private var zoom = 1.0, focusX = Rules.width / 2
+    private var viewHeight: Double { Double(size.height) / (base * zoom) }
     /// The highest the camera goes: the top of the course (the hopper) sits just below the header.
     private var topCam: Double { -175 / base }
 
@@ -45,14 +49,15 @@ final class RunScene: SKScene {
     }
 
     private func layoutWorld() {
-        world.xScale = base; world.yScale = -base
-        world.position = CGPoint(x: 0, y: Double(size.height) + camY * base)
+        let s = base * zoom
+        world.xScale = s; world.yScale = -s
+        world.position = CGPoint(x: Double(size.width) / 2 - focusX * s, y: Double(size.height) + camY * s)
     }
 
     private func color(_ p: Pad) -> UIColor { PadArt.color(p) }
 
-    // The 3D room's wall is light, the 2D backdrop dark: guides and labels use dark ink on the wall and light ink on the backdrop.
-    private var onLightWall: Bool { room != nil }
+    // The 3D room's plaster wall is light, backgrounds are dark: guides and labels use dark ink on plaster, light ink otherwise.
+    private var onLightWall: Bool { room?.showsPlaster == true }
     private var ink: UIColor { onLightWall ? UIColor(red: 0.12, green: 0.1, blue: 0.1, alpha: 1) : .white }
     private var beatColor: UIColor { onLightWall ? UIColor(red: 0.82, green: 0.48, blue: 0, alpha: 1) : UIColor(red: 1, green: 0.85, blue: 0.35, alpha: 1) }
     /// A note's label colour: the pad's colour, deepened so it reads on the light wall.
@@ -206,14 +211,20 @@ final class RunScene: SKScene {
         if m.playing {
             let t = m.playTime, p = m.run.position(at: max(0, min(t, m.run.duration)))
             spin = m.run.spin(at: max(0, min(t, m.run.duration)))
-            marble.position = CGPoint(x: p.x, y: p.y); marble.alpha = 1
+            marble.position = CGPoint(x: p.x, y: p.y); marble.alpha = 1; marble.spin = spin
             while hitIndex < m.run.hits.count, m.run.hits[hitIndex].time <= t { flash(m.run.hits[hitIndex], in: m); hitIndex += 1 }
             camY += (p.y - viewHeight * 0.4 - camY) * follow                         // the camera follows the marble
             if t > m.run.duration + 0.7 { m.finish() }
         } else {
-            marble.position = CGPoint(x: m.course.dropX, y: m.course.dropY); marble.alpha = 0.55
+            marble.position = CGPoint(x: m.course.dropX, y: m.course.dropY); marble.alpha = 1; marble.spin = 0   // the chosen skin, in full
             if let ty = targetCamY, drag == nil { camY += (ty - camY) * follow; if abs(ty - camY) < 1 { targetCamY = nil } }
         }
+        let zoomGoal = m.playing && room == nil ? Self.playZoom : 1                   // the 3D room has its own show camera
+        let half = Rules.width / 2 / zoom
+        let focusGoal = zoomGoal > 1 ? min(Rules.width - half, max(half, Double(marble.position.x))) : Rules.width / 2
+        zoom += (zoomGoal - zoom) * follow * 0.5; focusX += (focusGoal - focusX) * follow * 0.6
+        if abs(zoom - zoomGoal) < 0.001 { zoom = zoomGoal }
+        if abs(focusX - focusGoal) < 0.5 { focusX = focusGoal }
         layoutWorld()
         if let room {
             marble.isHidden = true                                                   // the room's chrome marble takes its place

@@ -23,3 +23,4 @@ art/Logo.JPG
 # Full-size drawn backgrounds: rebuilt by tools/make_backgrounds.swift (the app uses MarbleJamBackgrounds/)
 art/backgrounds-drawn/
 .build/
+tools/__pycache__/

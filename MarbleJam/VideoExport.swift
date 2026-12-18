@@ -40,6 +40,7 @@ enum VideoExporter {
         room.rebuild(job.course, beats: [], playing: true, cup: job.cup)
         room.startShow(at: (job.course.dropX, job.course.dropY))
         let mark = watermark(height: size.height * 0.03)
+        let back = room.backdropPicture(size: size, playing: true)    // the room renders see-through over it, as in the game
         let seconds = duration(of: job.run, limit: limit)
         let folder = FileManager.default.temporaryDirectory
         let video = folder.appendingPathComponent("marble-video-only.mp4"), audio = folder.appendingPathComponent("marble-audio.m4a")
@@ -47,19 +48,19 @@ enum VideoExporter {
         for u in [video, audio, out] { try? FileManager.default.removeItem(at: u) }
         defer { for u in [video, audio] { try? FileManager.default.removeItem(at: u) } }
 
-        try await produce(job, room: room, mark: mark, size: size, fps: fps, seconds: seconds, video: video, audio: audio, out: out,
+        try await produce(job, room: room, back: back, mark: mark, size: size, fps: fps, seconds: seconds, video: video, audio: audio, out: out,
                           progress: progress)
         progress(1)
         return out
     }
 
     /// The heavy part, off the main thread (a non-isolated async function), and still cancelled with the caller's task.
-    private static func produce(_ job: Job, room: Course3D, mark: CGImage?, size: CGSize, fps: Int, seconds: Double,
+    private static func produce(_ job: Job, room: Course3D, back: CGImage?, mark: CGImage?, size: CGSize, fps: Int, seconds: Double,
                                 video: URL, audio: URL, out: URL, progress: @escaping @MainActor (Double) -> Void) async throws {
         let samples = SongMix.render(job.run, course: job.course, instrument: job.instrument, duration: seconds, offset: leadIn)
         try SongMix.write(samples, to: audio)
         try Task.checkCancellation()
-        try await renderFrames(job, room: room, mark: mark, size: size, fps: fps, seconds: seconds, to: video) { p in
+        try await renderFrames(job, room: room, back: back, mark: mark, size: size, fps: fps, seconds: seconds, to: video) { p in
             await progress(p * 0.97)
         }
         try await combine(video: video, audio: audio, into: out)
@@ -67,7 +68,7 @@ enum VideoExporter {
 
     // MARK: frames
 
-    private static func renderFrames(_ job: Job, room: Course3D, mark: CGImage?, size: CGSize, fps: Int, seconds: Double, to url: URL,
+    private static func renderFrames(_ job: Job, room: Course3D, back: CGImage?, mark: CGImage?, size: CGSize, fps: Int, seconds: Double, to url: URL,
                                      progress: @escaping (Double) async -> Void) async throws {
         let w = Int(size.width), h = Int(size.height), frames = Int((seconds * Double(fps)).rounded(.up))
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -104,7 +105,7 @@ enum VideoExporter {
             var buffer: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
             guard let buffer else { throw Failure.encoder("no pixel buffer") }
-            draw(cg, mark: mark, into: buffer, width: w, height: h)
+            draw(cg, back: back, mark: mark, into: buffer, width: w, height: h)
             guard adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(f), timescale: CMTimeScale(fps))) else {
                 throw Failure.encoder(writer.error?.localizedDescription ?? "frame \(f) not written")
             }
@@ -115,15 +116,22 @@ enum VideoExporter {
         guard writer.status == .completed else { throw Failure.encoder(writer.error?.localizedDescription ?? "not finished") }
     }
 
-    /// The frame, with the logo in the bottom-right corner.
-    private static func draw(_ frame: CGImage, mark: CGImage?, into buffer: CVPixelBuffer, width w: Int, height h: Int) {
+    private static func draw(_ frame: CGImage, back: CGImage?, mark: CGImage?, into buffer: CVPixelBuffer, width w: Int, height h: Int) {
         CVPixelBufferLockBaseAddress(buffer, [])
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
         guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: w, height: h, bitsPerComponent: 8,
                                   bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpaceCreateDeviceRGB(),
                                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         else { return }
-        ctx.draw(frame, in: CGRect(x: 0, y: 0, width: w, height: h))
+        compose(frame, back: back, mark: mark, in: ctx, width: w, height: h)
+    }
+
+    /// One video frame: the background (or black), the room's render over it, the logo in the bottom-right corner.
+    static func compose(_ frame: CGImage, back: CGImage?, mark: CGImage?, in ctx: CGContext, width w: Int, height h: Int) {
+        let all = CGRect(x: 0, y: 0, width: w, height: h)
+        ctx.setFillColor(UIColor.black.cgColor); ctx.fill(all)
+        if let back { ctx.draw(back, in: all) }
+        ctx.draw(frame, in: all)
         if let mark {                                             // Core Graphics counts from the bottom
             let m = CGFloat(h) * 0.025, mw = CGFloat(mark.width), mh = CGFloat(mark.height)
             ctx.draw(mark, in: CGRect(x: CGFloat(w) - mw - m, y: m, width: mw, height: mh))

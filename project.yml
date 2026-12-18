@@ -10,8 +10,14 @@ targets:
     platform: iOS
     sources:
       - path: MarbleJam
-        excludes: ["Products.storekit", "Info.plist"]   # the local test store (Run scheme and tests only, never shipped); Info.plist is merged by INFOPLIST_FILE, not copied
+        excludes: ["Products.storekit", "Info.plist", "Parts/**"]   # the local test store (Run scheme and tests only, never shipped); Info.plist is merged by INFOPLIST_FILE, not copied
       - path: MarbleJamBackgrounds      # made by tools/prepare_backgrounds.swift, kept out of git
+        type: folder
+        buildPhase: resources
+      - path: MarbleJamMarbles          # the rendered marbles: tools/render_marbles.py and tools/blender_marbles.py
+        type: folder
+        buildPhase: resources
+      - path: MarbleJam/Parts           # the course's 3D parts from Blender (tools/blender_parts.py export) and the wood grain
         type: folder
         buildPhase: resources
     entitlements:
@@ -39,8 +45,8 @@ targets:
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "So you can save your marble run videos to Photos."   # "Save Video" in the share sheet
         SWIFT_VERSION: "5.9"
         TARGETED_DEVICE_FAMILY: "1,2"
-        MARKETING_VERSION: "1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "1.1"
+        CURRENT_PROJECT_VERSION: "2"
       configs:
         Debug:
           SWIFT_OPTIMIZATION_LEVEL: "-O"          # laying out songs and rendering notes is ~30x slower unoptimised; nobody steps through this code

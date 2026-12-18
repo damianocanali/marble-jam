@@ -19,8 +19,7 @@ struct RootView: View {
         #if DEBUG
         if let id = CaptureMode.current.skin { return Skins.skin(id) }          // captures may show any marble
         #endif
-        let s = Skins.skin(skinID)
-        return Skins.isOwned(s, stars: progress.mainStars(), holidaysDone: progress.holidaysDone(), purchased: shop.purchased) ? s : Skins.classic
+        return Skins.inUse(skinID, stars: progress.mainStars(), holidaysDone: progress.holidaysDone(), purchased: shop.purchased)
     }
     @Environment(\.scenePhase) private var phase
     @AppStorage("background.v1") private var backgroundID = ""   // "" = night sky

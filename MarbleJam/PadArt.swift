@@ -29,21 +29,17 @@ enum PadArt {
         return node
     }
 
-    static func marble(glow: UIColor = Theme.standard.marbleGlow.uiColor, skin: Skin = Skins.classic) -> SKShapeNode {
-        let m = SKShapeNode(circleOfRadius: Rules.radius)
-        m.fillColor = .white
-        m.fillTexture = texture(skin)
-        m.strokeColor = glow
-        m.glowWidth = 8
-        m.zPosition = 10
+    static func marble(glow: UIColor = Theme.standard.marbleGlow.uiColor, skin: Skin = Skins.classic) -> MarbleNode {
+        let m = MarbleNode(); m.glow = glow; m.skin = skin; m.zPosition = 10
         return m
     }
 
     private static var textures: [String: SKTexture] = [:]
-    /// The skin as a marble texture (made once per skin).
-    static func texture(_ s: Skin) -> SKTexture {
-        if let t = textures[s.id] { return t }
-        let t = SKTexture(image: Skins.image(s, size: 64)); textures[s.id] = t
+    /// A picture as a texture, made once.
+    static func texture(_ key: String, _ make: () -> UIImage?) -> SKTexture? {
+        if let t = textures[key] { return t }
+        guard let i = make() else { return nil }
+        let t = SKTexture(image: i); t.filteringMode = .linear; textures[key] = t
         return t
     }
 
@@ -83,4 +79,32 @@ enum PadArt {
 enum Haptics {
     static func onBeat() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
     static func snapped() { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+}
+
+/// The 2D marble: its rendered body, which turns as it rolls (`spin`), the light on top, which stays put, and a soft
+/// glow ring in the holiday colour. Lives in the flipped world (y down), so the pictures are flipped back upright.
+final class MarbleNode: SKNode {
+    private let body = SKSpriteNode(), shine = SKSpriteNode(), ring = SKShapeNode(circleOfRadius: Rules.radius)
+
+    override init() {
+        super.init()
+        let d = CGSize(width: Rules.radius * 2, height: Rules.radius * 2)
+        for (sprite, z) in [(body, 0.0), (shine, 1.0)] { sprite.size = d; sprite.yScale = -1; sprite.zPosition = z; addChild(sprite) }
+        ring.fillColor = .clear; ring.lineWidth = 1.2; ring.glowWidth = 6; ring.zPosition = -1
+        addChild(ring)
+    }
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    var glow: UIColor = Theme.standard.marbleGlow.uiColor { didSet { ring.strokeColor = glow.withAlphaComponent(0.55) } }
+    var skin: Skin = Skins.classic {
+        didSet {
+            if let b = PadArt.texture("body-\(skin.id)", { MarbleArt.body(skin.id) }) {
+                body.texture = b; shine.texture = PadArt.texture("gloss-\(skin.id)", { MarbleArt.gloss(skin.id) }); shine.isHidden = shine.texture == nil
+            } else {
+                body.texture = PadArt.texture("drawn-\(skin.id)", { Skins.image(skin, size: 96) }); shine.isHidden = true
+            }
+        }
+    }
+    /// The engine's turn of the marble (clockwise on screen, radians); the world is flipped, so it turns the same way here.
+    var spin: Double = 0 { didSet { body.zRotation = CGFloat(spin) } }
 }

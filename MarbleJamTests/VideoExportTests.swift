@@ -1,4 +1,5 @@
 import AVFoundation
+import UIKit
 import XCTest
 @testable import MarbleJam
 
@@ -57,5 +58,27 @@ final class VideoExportTests: XCTestCase {
                                     wall: nil, wallTint: 0, cup: nil)
         do { _ = try await VideoExporter.export(job); XCTFail("an empty course has nothing to show") }
         catch VideoExporter.Failure.nothingToPlay {} catch { XCTFail("unexpected \(error)") }
+    }
+
+    /// The saved video shows the chosen background behind the course, not black.
+    func testTheVideoShowsTheChosenBackground() async throws {
+        let bg = try XCTUnwrap(BackgroundLibrary.bundled.first { $0.id == BackgroundLibrary.everydayID } ?? BackgroundLibrary.bundled.first)
+        let job = VideoExporter.Job(course: course, run: Engine.simulate(course, fine: true), instrument: .bells, skin: Skins.classic,
+                                    wall: UIImage(contentsOfFile: bg.image.path), wallTint: bg.tint, cup: nil)
+        let url = try await VideoExporter.export(job, size: CGSize(width: 288, height: 512), fps: 10, limit: 1)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url)); generator.appliesPreferredTrackTransform = true
+        let (frame, _) = try await generator.image(at: CMTime(seconds: 0.5, preferredTimescale: 600))
+        let w = frame.width, h = frame.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.draw(frame, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var lum: [Double] = []
+        for i in stride(from: 0, to: px.count, by: 4) { lum.append((0.3 * Double(px[i]) + 0.59 * Double(px[i + 1]) + 0.11 * Double(px[i + 2])) / 255) }
+        let mean = lum.reduce(0, +) / Double(lum.count)
+        let spread = (lum.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(lum.count)).squareRoot()
+        XCTAssertGreaterThan(mean, 0.08, "not a black background (mean \(mean))")
+        XCTAssertGreaterThan(spread, 0.03, "the picture shows (spread \(spread))")
     }
 }

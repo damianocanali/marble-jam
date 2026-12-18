@@ -1,6 +1,7 @@
 import UIKit
 
-/// A marble's look. Every skin is drawn in code (no stock art), so it can be sold or given as a reward.
+/// A marble's look. Every skin is rendered by our own tools (tools/render_marbles.py, tools/blender_marbles.py; no stock
+/// art) into MarbleJamMarbles, so it can be sold or given as a reward; `draw` is the older code drawing, kept as a fallback.
 struct Skin: Identifiable {
     enum Unlock: Equatable {
         case free
@@ -83,6 +84,12 @@ enum Skins {
 
     static func skin(_ id: String) -> Skin { all.first { $0.id == id } ?? classic }
 
+    /// The marble the game shows: the one chosen, while it is owned (a refunded pack falls back to Classic).
+    static func inUse(_ id: String, stars: Int, holidaysDone: Set<String>, purchased: Set<String>) -> Skin {
+        let s = skin(id)
+        return isOwned(s, stars: stars, holidaysDone: holidaysDone, purchased: purchased) ? s : classic
+    }
+
     static func isOwned(_ s: Skin, stars: Int, holidaysDone: Set<String>, purchased: Set<String>) -> Bool {
         switch s.unlock {
         case .free: true
@@ -92,9 +99,16 @@ enum Skins {
         }
     }
 
-    /// The skin as a round image (transparent outside the circle), with a glassy shine on top.
+    /// The skin as a round image (transparent outside the circle): its rendered marble with the light on top
+    /// (`MarbleArt`), the same picture the game rolls. Without art, the drawing with a glassy shine.
     static func image(_ skin: Skin, size: CGFloat) -> UIImage {
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        if let body = MarbleArt.body(skin.id), let gloss = MarbleArt.gloss(skin.id) {
+            return UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: format).image { _ in
+                let all = CGRect(x: 0, y: 0, width: size, height: size)
+                body.draw(in: all); gloss.draw(in: all)
+            }
+        }
         return UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: format).image { r in
             let c = r.cgContext
             c.addEllipse(in: CGRect(x: 0, y: 0, width: size, height: size)); c.clip()
@@ -499,4 +513,44 @@ struct SkinChoice {
         defaults.set(at, forKey: Self.stampKey)
         return id == current ? nil : id
     }
+}
+
+/// The rendered marbles in MarbleJamMarbles (made by tools/render_marbles.py and tools/blender_marbles.py): each skin's
+/// body, `marble-<id>.png`, which turns as the marble rolls, and the light on top, `gloss-glass.png` or `gloss-solid.png`,
+/// which stays put. manifest.json says which gloss each skin has.
+enum MarbleArt {
+    static let folderName = "MarbleJamMarbles"
+    private static let folder = Bundle.main.url(forResource: folderName, withExtension: nil)
+    private static let lock = NSLock()
+    private static var images: [String: UIImage] = [:]
+
+    /// Skin id -> "glass" or "solid".
+    static let glossKinds: [String: String] = {
+        guard let url = folder?.appendingPathComponent("manifest.json"), let data = try? Data(contentsOf: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let g = json["gloss"] as? [String: String]
+        else { return [:] }
+        return g
+    }()
+
+    private static func load(_ name: String) -> UIImage? {
+        lock.lock(); defer { lock.unlock() }
+        if let i = images[name] { return i }
+        guard let url = folder?.appendingPathComponent(name), let i = UIImage(contentsOfFile: url.path) else { return nil }
+        images[name] = i
+        return i
+    }
+
+    static func body(_ id: String) -> UIImage? { load("marble-\(id).png") }
+
+    private static var pictures: [String: UIImage] = [:]
+    /// `Skins.image`, made once per skin and size (for views that redraw often).
+    static func picture(_ skin: Skin, size: CGFloat) -> UIImage {
+        let key = "\(skin.id)@\(Int(size))"
+        lock.lock(); let cached = pictures[key]; lock.unlock()
+        if let cached { return cached }
+        let i = Skins.image(skin, size: size)
+        lock.lock(); pictures[key] = i; lock.unlock()
+        return i
+    }
+    static func gloss(_ id: String) -> UIImage? { glossKinds[id].flatMap { load("gloss-\($0).png") } }
 }
