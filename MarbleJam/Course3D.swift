@@ -322,15 +322,21 @@ final class Course3D {
     }
 
     /// A round solid turned on a lathe round z: `profile` points (radius, z) with their outward normals (nr, nz), from
-    /// the back to the front; repeat a point with a new normal for a hard edge. u goes round, v along the profile.
-    static func revolve(_ profile: [(r: Float, z: Float, nr: Float, nz: Float)], segments: Int = 64) -> SCNGeometry {
+    /// the back to the front; repeat a point with a new normal for a hard edge. u goes round, v along the profile; with
+    /// `planar`, the texture is laid flat on the face instead (u, v from x, y times `planar`), so wood grain runs straight
+    /// across it rather than round in wobbly rings.
+    static func revolve(_ profile: [(r: Float, z: Float, nr: Float, nz: Float)], segments: Int = 64, planar: Float? = nil) -> SCNGeometry {
         var verts: [SCNVector3] = [], norms: [SCNVector3] = [], uvs: [CGPoint] = [], idx: [Int32] = []
         let rows = Int32(segments + 1)
         for (j, p) in profile.enumerated() {
             for i in 0...segments {
                 let a = Float(i) / Float(segments) * 2 * .pi, c = cos(a), s = sin(a)
                 verts.append(SCNVector3(p.r * c, p.r * s, p.z)); norms.append(SCNVector3(p.nr * c, p.nr * s, p.nz))
-                uvs.append(CGPoint(x: Double(i) / Double(segments), y: Double(j) / Double(max(1, profile.count - 1))))
+                if let k = planar {                                       // the grain picture is 4:1, its lines along u
+                    uvs.append(CGPoint(x: Double(p.r * c * k + 0.5), y: Double(p.r * s * k * 4 + 0.5)))
+                } else {
+                    uvs.append(CGPoint(x: Double(i) / Double(segments), y: Double(j) / Double(max(1, profile.count - 1))))
+                }
             }
         }
         for j in 0..<Int32(profile.count - 1) {
@@ -364,8 +370,8 @@ final class Course3D {
                 let a = Float(i) / 12 * .pi / 2, nr = cos(a) / k, nz = sin(a) / dome, l = (nr * nr + nz * nz).squareRoot()
                 profile.append((k * cos(a), front + dome * sin(a), nr / l, nz / l))
             }
-            let knob = Self.revolve(profile, segments: 72)
-            knob.materials = [paint(tint, grainScale: 2)]
+            let knob = Self.revolve(profile, segments: 72, planar: 0.18)    // about four grain lines across a big knob, fewer on a small one
+            knob.materials = [paint(tint)]
             node.geometry = knob
             let ring = SCNTorus(ringRadius: CGFloat(r - tyre), pipeRadius: CGFloat(tyre)); ring.ringSegmentCount = 72; ring.pipeSegmentCount = 14
             ring.materials = [rubber]
