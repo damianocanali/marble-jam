@@ -28,6 +28,10 @@ final class Course3D {
     /// The plaster wall is showing (no background chosen): guides are drawn in dark ink on it.
     private(set) var showsPlaster = true
     private let marble = SCNNode(), marbleCore = SCNNode()
+    /// The chosen background on a panel fixed behind the camera, always filling the view: the scene's own background
+    /// didn't follow the tilted show camera and wasn't drawn off screen at all (the shared video came out black).
+    private let backdropNode = SCNNode()
+    private static let backdropDistance = 200.0                  // well past the wall, inside the camera's far limit
     private var pieceNodes: [SCNNode] = []
     private var pads: [Pad] = []
     private var playBlend = 0.0                                   // 0 = straight-on building camera, 1 = show camera
@@ -67,6 +71,11 @@ final class Course3D {
         cam.saturation = 0.94; cam.contrast = 0.06                                         // slightly soft and warm, like a photo
         camera.camera = cam
         root.addChildNode(camera)
+        let panel = SCNPlane(width: 1, height: 1), pm = SCNMaterial()
+        pm.lightingModel = .constant; pm.writesToDepthBuffer = false; pm.readsFromDepthBuffer = false
+        panel.materials = [pm]
+        backdropNode.geometry = panel; backdropNode.renderingOrder = -100; backdropNode.castsShadow = false; backdropNode.isHidden = true
+        camera.addChildNode(backdropNode)
         view.pointOfView = camera
 
         let plane = SCNPlane(width: 16, height: 34)                   // well past the view's edges, the show camera included
@@ -148,9 +157,11 @@ final class Course3D {
         if s.id == Skins.classic.id {
             marbleCore.addChildNode(Self.catsEye(colors: [UIColor(red: 0.42, green: 0.7, blue: 1, alpha: 1), UIColor(red: 0.85, green: 0.95, blue: 1, alpha: 1)], radius: R))
         } else {
-            let core = SCNSphere(radius: R * 0.86); core.segmentCount = 48
+            let core = SCNSphere(radius: R * 0.93); core.segmentCount = 48
             let m = SCNMaterial(); m.lightingModel = .physicallyBased
-            m.diffuse.contents = Self.skinTexture(s); m.roughness.contents = 0.35; m.metalness.contents = 0
+            let art = Self.skinTexture(s)
+            m.diffuse.contents = art; m.roughness.contents = 0.35; m.metalness.contents = 0
+            m.emission.contents = art; m.emission.intensity = 0.35     // its own colours glow a little, like the store's tile
             core.materials = [m]
             marbleCore.addChildNode(SCNNode(geometry: core))
         }
@@ -222,17 +233,17 @@ final class Course3D {
         let m = wall.geometry!.firstMaterial!
         if let image, image.size.width > 0, image.size.height > 0 {
             backdrop = (image, tint); backdropAspect = 0                 // fitted to the view's shape on the next frame
+            backdropNode.isHidden = false
             m.lightingModel = .shadowOnly
             showsPlaster = false
         } else {
-            backdrop = nil; scene.background.contents = nil
+            backdrop = nil; backdropNode.isHidden = true; backdropNode.geometry?.firstMaterial?.diffuse.contents = nil
             m.lightingModel = .physicallyBased
             showsPlaster = true
         }
     }
 
-    /// The background cut to the view's shape (like aspect fill) and darkened by `tint`, so the scene's stretched backdrop
-    /// shows it undistorted.
+    /// The background cut to the view's shape (like aspect fill) and darkened by `tint`, so the panel shows it undistorted.
     private static func backdropImage(_ image: UIImage, aspect: CGFloat, tint: Double) -> UIImage {
         let h: CGFloat = 1920, size = CGSize(width: (h * aspect).rounded(), height: h)
         let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
@@ -459,13 +470,17 @@ final class Course3D {
             if playBlend < 0.02 { follow = (p.x, p.y + 40) }          // waits at the hopper, once the camera is back
         }
 
-        if let b = backdrop, viewSize.width > 0, viewSize.height > 0 {              // fit the background to the view's shape
-            let aspect = viewSize.width / viewSize.height
-            if abs(aspect - backdropAspect) > 0.001 { backdropAspect = aspect; scene.background.contents = Self.backdropImage(b.image, aspect: aspect, tint: b.tint) }
-        }
         let build = SceneMapping.buildCamera(camY: camY, viewSize: viewSize)
         let pose = SceneMapping.blend(build, SceneMapping.showCamera(target: follow, viewSize: viewSize), playBlend)
         SCNTransaction.begin(); SCNTransaction.disableActions = true
+        if let b = backdrop, viewSize.width > 0, viewSize.height > 0, let pm = backdropNode.geometry?.firstMaterial {
+            let aspect = viewSize.width / viewSize.height              // fit the background to the view's shape, then to the lens
+            if abs(aspect - backdropAspect) > 0.001 { backdropAspect = aspect; pm.diffuse.contents = Self.backdropImage(b.image, aspect: aspect, tint: b.tint) }
+            let d = Self.backdropDistance, h = 2 * d * tan(Double(pose.fov) / 2 * .pi / 180)
+            backdropNode.position = SCNVector3(0, 0, -Float(d))
+            backdropNode.scale = SCNVector3(Float(h * Double(aspect)), Float(h), 1)
+            pm.multiply.contents = UIColor(white: CGFloat(1 - 0.18 * playBlend), alpha: 1)   // a little darker while playing: the run stands out
+        }
         camera.position = pose.position; camera.eulerAngles = pose.angles
         camera.camera!.fieldOfView = pose.fov
         let lookY = build.position.y, show = SceneMapping.scene(x: follow.x, y: follow.y)
@@ -476,7 +491,7 @@ final class Course3D {
         light.light!.orthographicScale = CGFloat(8.5 - 4 * playBlend)  // the shadow map covers what the camera sees, sharper up close
         wall.position = SCNVector3(0, (lookY / 2).rounded() * 2, Float(RoomLook.wallZ))   // centred on the view, moved in whole plaster tiles
         marble.position = SceneMapping.scene(x: p.x, y: p.y)
-        marble.opacity = marbleVisible ? 1 : 0.6
+        marble.opacity = 1                                            // the skin shows in full, waiting or rolling (0.6 made it a faint ghost)
         marbleCore.eulerAngles.z = Float(-spin)                       // scene z points at the camera: clockwise is negative
         setEffects(RoomLook.cinematic && playBlend > 0.5, eye: pose.position, target: show)
         SCNTransaction.commit()

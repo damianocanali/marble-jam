@@ -178,7 +178,7 @@ struct ContentView: View {
         }
         .onDisappear { exportTask?.cancel() }
         .sheet(item: $sharing, onDismiss: { try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("Marble Beats.mp4")) }) { v in
-            ShareSheet(items: [v.url]).presentationDetents([.medium, .large])
+            ShareVideoView(url: v.url) { sharing = nil }                       // Photos, Instagram, YouTube or the share sheet
         }
         .alert("Ask a grown-up", isPresented: $askingGrownUp) {
             TextField("Answer", text: $answer).keyboardType(.numberPad)

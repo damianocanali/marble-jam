@@ -211,7 +211,7 @@ final class RunScene: SKScene {
             camY += (p.y - viewHeight * 0.4 - camY) * follow                         // the camera follows the marble
             if t > m.run.duration + 0.7 { m.finish() }
         } else {
-            marble.position = CGPoint(x: m.course.dropX, y: m.course.dropY); marble.alpha = 0.55
+            marble.position = CGPoint(x: m.course.dropX, y: m.course.dropY); marble.alpha = 1   // the chosen skin, in full
             if let ty = targetCamY, drag == nil { camY += (ty - camY) * follow; if abs(ty - camY) < 1 { targetCamY = nil } }
         }
         layoutWorld()

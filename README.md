@@ -51,7 +51,7 @@ Without XcodeGen: create a new iOS App project (SwiftUI) called MarbleJam and re
 - `art/`              the logo, drawn by `swift tools/make_logo.swift` into `art/MarbleBeats.png`, and its fonts (Luckiest Guy: Apache 2.0; Noto Music: OFL; licences next to them). Don't run `tools/icon_from_art.swift` on it unless you want the drawn logo as the app icon
 
 ## Releasing to the App Store
-- Settings that upload validation and review need are in `project.yml`: version 1.0 (raise `CURRENT_PROJECT_VERSION` for every upload), `UIRequiresFullScreen` (portrait-only iPad; deprecated in iOS 26, so add real landscape support before moving to the iOS 27 SDK), `ITSAppUsesNonExemptEncryption: NO`.
+- Settings that upload validation and review need are in `project.yml`: version 1.1, build 2 (raise `CURRENT_PROJECT_VERSION` for every upload, and `MARKETING_VERSION` for every App Store update), `UIRequiresFullScreen` (portrait-only iPad; deprecated in iOS 26, so add real landscape support before moving to the iOS 27 SDK), `ITSAppUsesNonExemptEncryption: NO`.
 - `MarbleJam/PrivacyInfo.xcprivacy`: no tracking, no collected data, UserDefaults for the app's own settings (CA92.1). Keep it in line with the App Privacy answers ("Data Not Collected").
 - The privacy policy is in the app (Account › Privacy policy, `PrivacyPolicy.swift`) and on the web (`AppLinks`).
 - `MarbleJam/Products.storekit` is for local testing only and is not shipped. App Store Connect needs the same 6 product ids, with descriptions of 45 characters or fewer.
