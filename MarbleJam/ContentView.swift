@@ -273,6 +273,7 @@ struct ContentView: View {
             .buttonStyle(Chip()).disabled(model.playing)
             Button(model.playing ? "Stop ■" : "Drop ▶") { model.toggleDrop() }.buttonStyle(Chip(primary: true, stop: model.playing))
         }
+        .frame(maxWidth: 680)                                                     // wide windows (iPad landscape): the tray stays together in the middle
         .padding(.horizontal, 12).padding(.top, 26).padding(.bottom, 10)
         .frame(maxWidth: .infinity)
         .background(LinearGradient(colors: [night.opacity(0), night.opacity(0.94)], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.34)).ignoresSafeArea())

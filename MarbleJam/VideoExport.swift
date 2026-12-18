@@ -93,7 +93,7 @@ enum VideoExporter {
         let run = job.run, step = 1 / Double(fps)
         var hit = 0
         // the game's view: straight on, the whole course width, scrolling down after the marble (eased, as RunScene does)
-        let viewHeight = Double(h) / (Double(w) / Rules.width)
+        let viewHeight = CourseViewport(size: size).visibleHeight
         var camY = run.position(at: 0).y - viewHeight * 0.3
         for f in 0..<frames {
             if Task.isCancelled { writer.cancelWriting(); throw CancellationError() }

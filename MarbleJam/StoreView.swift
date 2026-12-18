@@ -72,6 +72,7 @@ struct StoreView: View {
                     }
                 }
                 .padding(16)
+                .readableColumn()
             }
         }
         .background { Backdrop(option: background) }

@@ -25,6 +25,11 @@ struct Backdrop: View {
     }
 }
 
+extension View {
+    /// Lists and grids keep a comfortable width in a wide window (iPad landscape), centred.
+    func readableColumn(_ width: CGFloat = 720) -> some View { frame(maxWidth: width).frame(maxWidth: .infinity) }
+}
+
 /// Grid of thumbnails: the night sky first, then every bundled background. Tapping one selects it.
 struct BackgroundPicker: View {
     let options: [BackgroundOption]

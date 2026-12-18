@@ -13,7 +13,7 @@ final class RunScene: SKScene {
     var skin: Skin = Skins.classic { didSet { marble.skin = skin } }
     private var padNodes: [SKShapeNode] = []
     private var seenVersion = -1
-    private var camY = 0.0                      // world y at the top of the screen; placed under the header once the size is known
+    private(set) var camY = 0.0                 // world y at the top of the screen; placed under the header once the size is known
     private var targetCamY: Double?
     private var backY = 0.0
     private var cameraPlaced = false
@@ -25,8 +25,12 @@ final class RunScene: SKScene {
     private var drag: Drag?
     private var lastBeats: [UUID: Engine.BeatState] = [:]      // to feel the moment a dragged pad lands on the beat
 
-    private var base: Double { max(0.01, Double(size.width) / Rules.width) }
-    private var viewHeight: Double { Double(size.height) / base }
+    /// The course across the view: full width on a phone, a centred column in a wide window (iPad landscape).
+    private var viewport: CourseViewport { CourseViewport(size: size) }
+    private var base: Double { viewport.scale }
+    private var viewHeight: Double { viewport.visibleHeight }
+    /// The node drawn in engine coordinates: touches are read in it, so they land on the pieces at any window size.
+    var worldNode: SKNode { world }
     /// The highest the camera goes: the top of the course (the hopper) sits just below the header.
     private var topCam: Double { -175 / base }
 
@@ -41,12 +45,17 @@ final class RunScene: SKScene {
 
     override func didChangeSize(_ oldSize: CGSize) {
         if !cameraPlaced && size.width > 100 { camY = topCam; backY = topCam; cameraPlaced = true }   // the scene starts as a 1x1 placeholder
+        else if cameraPlaced && oldSize.width > 100 {                  // a turned iPad or a resized window: the scale changes
+            let oldTop = -175 / CourseViewport(size: oldSize).scale     // looking at the top of the course? the hopper stays under the header
+            if camY <= oldTop + 1 || camY < topCam { camY = topCam }
+            if backY <= oldTop + 1 || backY < topCam { backY = topCam }
+        }
         seenVersion = -1; layoutWorld()
     }
 
     private func layoutWorld() {
         world.xScale = base; world.yScale = -base
-        world.position = CGPoint(x: 0, y: Double(size.height) + camY * base)
+        world.position = CGPoint(x: viewport.offsetX, y: Double(size.height) + camY * base)
     }
 
     private func color(_ p: Pad) -> UIColor { PadArt.color(p) }

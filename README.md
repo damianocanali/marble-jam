@@ -5,12 +5,12 @@ A marble-run music game for families: build a course, drop the marble, and every
 
 Native rebuild of the web prototype. SwiftUI for the controls, SpriteKit for the run, AVAudioEngine for sound.
 
-**Status:** builds and passes its unit tests with `xcodegen && xcodebuild test -scheme MarbleJam -destination 'platform=iOS Simulator,name=iPhone 17'`. GitHub Actions runs the same tests on every pull request and push to main (`.github/workflows/ios-tests.yml`: newest Xcode on the `macos-26` runner, newest iPhone simulator, signed ad hoc to run locally (no certificates); build and test as separate steps, a test stuck for 5 minutes fails); a failed or timed-out run keeps the `.xcresult` and logs as an artifact.
+**Status:** builds and passes its unit tests with `xcodegen && xcodebuild test -scheme MarbleJam -destination 'platform=iOS Simulator,name=iPhone 17'`. GitHub Actions runs the same tests on every pull request and push to main (`.github/workflows/ios-tests.yml`: newest released Xcode 27 (iOS 27 SDK) on the `xcode-27` runner, the newest iPhone and iPad simulators (the iPad run turns to landscape for `LayoutSnapshotTests`), signed ad hoc to run locally (no certificates); build and test as separate steps, a test stuck for 5 minutes fails); a failed or timed-out run keeps the `.xcresult` and logs as an artifact.
 
 ## Build
 1. Install XcodeGen once: `brew install xcodegen`
 2. In this folder: `xcodegen` (creates `MarbleJam.xcodeproj` from `project.yml`)
-3. Open the project in Xcode, set your team and bundle identifier, and run on an iPhone or the simulator (iOS 17+).
+3. Open the project in Xcode, set your team and bundle identifier, and run on an iPhone, an iPad or the simulator (iOS 17+; build with Xcode 27 for the App Store).
 
 Without XcodeGen: create a new iOS App project (SwiftUI) called MarbleJam and replace its Swift files with the ones in `MarbleJam/`.
 
@@ -54,7 +54,9 @@ Without XcodeGen: create a new iOS App project (SwiftUI) called MarbleJam and re
 - `art/`              the logo, drawn by `swift tools/make_logo.swift` into `art/MarbleBeats.png`, and its fonts (Luckiest Guy: Apache 2.0; Noto Music: OFL; licences next to them). Don't run `tools/icon_from_art.swift` on it unless you want the drawn logo as the app icon
 
 ## Releasing to the App Store
-- Settings that upload validation and review need are in `project.yml`: version 1.1, build 2 (raise `CURRENT_PROJECT_VERSION` for every upload, and `MARKETING_VERSION` for every App Store update), `UIRequiresFullScreen` (portrait-only iPad; deprecated in iOS 26, so add real landscape support before moving to the iOS 27 SDK), `ITSAppUsesNonExemptEncryption: NO`.
+- Built with Xcode 27 (iOS 27 SDK), which App Store Connect requires from April 2027; CI uses the same (`xcode-27` runner).
+- Settings that upload validation and review need are in `project.yml`: version 1.2, build 3 (raise `CURRENT_PROJECT_VERSION` for every upload, and `MARKETING_VERSION` for every App Store update), a generated launch screen (`UILaunchScreen`, required with the iOS 27 SDK), `ITSAppUsesNonExemptEncryption: NO`.
+- iPad: resizable windows and every orientation; iPhone: portrait. There is no `UIRequiresFullScreen` (the iOS 27 SDK no longer lets it opt out of resizing, [TN3192](https://developer.apple.com/documentation/technotes/tn3192-migrating-your-app-from-the-deprecated-uirequiresfullscreen-key)). The 720-point course is laid out by `CourseViewport` (`SceneMapping.swift`): as wide as the view, or a centred column when the window is wide (iPad landscape), for the 2D layer, the 3D camera, touches and the video alike. `LayoutSnapshotTests` renders the menu and the game at iPad landscape and resized-window sizes into the CI log (the `iPad layouts` job).
 - `MarbleJam/PrivacyInfo.xcprivacy`: no tracking, no collected data, UserDefaults for the app's own settings (CA92.1). Keep it in line with the App Privacy answers ("Data Not Collected").
 - The privacy policy is in the app (Account › Privacy policy, `PrivacyPolicy.swift`) and on the web (`AppLinks`).
 - `MarbleJam/Products.storekit` is for local testing only and is not shipped. App Store Connect needs the same 6 product ids, with descriptions of 45 characters or fewer.
