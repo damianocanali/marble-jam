@@ -164,7 +164,13 @@ struct ContentView: View {
                 .transition(.opacity)
             }
         }
-        .background { Backdrop(option: background) }
+        .background {
+            ZStack {                                                             // seen through the 3D room, and in Classic 2D
+                Backdrop(option: background)
+                Color.black.opacity(model.playing && background != nil ? Course3D.playDarkening : 0).ignoresSafeArea()
+                    .animation(.easeInOut(duration: 1.2), value: model.playing)  // a little darker while playing: the run stands out
+            }
+        }
         .onAppear {
             scene.model = model; scene.marbleGlow = theme.marbleGlow.uiColor; scene.skin = skin
             room.setSkin(skin); room.reduceMotion = reduceMotion

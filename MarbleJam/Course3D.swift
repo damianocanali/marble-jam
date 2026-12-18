@@ -24,14 +24,11 @@ final class Course3D {
 
     private let camera = SCNNode(), light = SCNNode(), wall = SCNNode(), pieces = SCNNode()
     private var backdrop: (image: UIImage, tint: Double)?
-    private var backdropAspect: CGFloat = 0
     /// The plaster wall is showing (no background chosen): guides are drawn in dark ink on it.
     private(set) var showsPlaster = true
     private let marble = SCNNode(), marbleCore = SCNNode()
-    /// The chosen background on a panel fixed behind the camera, always filling the view: the scene's own background
-    /// didn't follow the tilted show camera and wasn't drawn off screen at all (the shared video came out black).
-    private let backdropNode = SCNNode()
-    private static let backdropDistance = 200.0                  // well past the wall, inside the camera's far limit
+    /// How much darker the background gets while a song plays, so the run stands out (the game and the video).
+    static let playDarkening = 0.18
     private var pieceNodes: [SCNNode] = []
     private var pads: [Pad] = []
     private var playBlend = 0.0                                   // 0 = straight-on building camera, 1 = show camera
@@ -71,11 +68,6 @@ final class Course3D {
         cam.saturation = 0.94; cam.contrast = 0.06                                         // slightly soft and warm, like a photo
         camera.camera = cam
         root.addChildNode(camera)
-        let panel = SCNPlane(width: 1, height: 1), pm = SCNMaterial()
-        pm.lightingModel = .constant; pm.writesToDepthBuffer = false; pm.readsFromDepthBuffer = false
-        panel.materials = [pm]
-        backdropNode.geometry = panel; backdropNode.renderingOrder = -100; backdropNode.castsShadow = false; backdropNode.isHidden = true
-        camera.addChildNode(backdropNode)
         view.pointOfView = camera
 
         let plane = SCNPlane(width: 16, height: 34)                   // well past the view's edges, the show camera included
@@ -227,25 +219,36 @@ final class Course3D {
 
     // MARK: wall
 
-    /// The chosen background fills the screen behind the course, darkened like the 2D backdrop; the wall then only catches
-    /// the pieces' shadows. None: the plaster wall.
+    /// With a background chosen, the room is see-through except for the course and the shadows on the wall: the game's 2D
+    /// `Backdrop` shows behind it (fixed to the screen, so it stays put while the show camera moves), and the video paints
+    /// the same picture under every frame (`backdropPicture`). Drawing it inside SceneKit didn't work: the scene's
+    /// background didn't follow the tilted show camera, and off-screen renders left it transparent, so videos came out black.
+    /// None: the plaster wall.
     func setWall(_ image: UIImage?, tint: Double) {
         let m = wall.geometry!.firstMaterial!
         if let image, image.size.width > 0, image.size.height > 0 {
-            backdrop = (image, tint); backdropAspect = 0                 // fitted to the view's shape on the next frame
-            backdropNode.isHidden = false
+            backdrop = (image, tint)
             m.lightingModel = .shadowOnly
+            view.backgroundColor = .clear; view.isOpaque = false
             showsPlaster = false
         } else {
-            backdrop = nil; backdropNode.isHidden = true; backdropNode.geometry?.firstMaterial?.diffuse.contents = nil
+            backdrop = nil
             m.lightingModel = .physicallyBased
+            view.backgroundColor = RoomLook.wall; view.isOpaque = true
             showsPlaster = true
         }
+        scene.background.contents = nil
     }
 
-    /// The background cut to the view's shape (like aspect fill) and darkened by `tint`, so the panel shows it undistorted.
-    private static func backdropImage(_ image: UIImage, aspect: CGFloat, tint: Double) -> UIImage {
-        let h: CGFloat = 1920, size = CGSize(width: (h * aspect).rounded(), height: h)
+    /// The background as it sits behind the room, at `size` pixels: filling it like the 2D `Backdrop` (aspect fill) and
+    /// darkened the same way, a little more while playing. Nil with the plaster wall.
+    func backdropPicture(size: CGSize, playing: Bool) -> CGImage? {
+        guard let b = backdrop else { return nil }
+        let extra = playing ? Self.playDarkening : 0
+        return Self.backdropImage(b.image, size: size, tint: 1 - (1 - b.tint) * (1 - extra)).cgImage
+    }
+
+    private static func backdropImage(_ image: UIImage, size: CGSize, tint: Double) -> UIImage {
         let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
         return UIGraphicsImageRenderer(size: size, format: format).image { r in
             let s = max(size.width / image.size.width, size.height / image.size.height)
@@ -473,14 +476,6 @@ final class Course3D {
         let build = SceneMapping.buildCamera(camY: camY, viewSize: viewSize)
         let pose = SceneMapping.blend(build, SceneMapping.showCamera(target: follow, viewSize: viewSize), playBlend)
         SCNTransaction.begin(); SCNTransaction.disableActions = true
-        if let b = backdrop, viewSize.width > 0, viewSize.height > 0, let pm = backdropNode.geometry?.firstMaterial {
-            let aspect = viewSize.width / viewSize.height              // fit the background to the view's shape, then to the lens
-            if abs(aspect - backdropAspect) > 0.001 { backdropAspect = aspect; pm.diffuse.contents = Self.backdropImage(b.image, aspect: aspect, tint: b.tint) }
-            let d = Self.backdropDistance, h = 2 * d * tan(Double(pose.fov) / 2 * .pi / 180)
-            backdropNode.position = SCNVector3(0, 0, -Float(d))
-            backdropNode.scale = SCNVector3(Float(h * Double(aspect)), Float(h), 1)
-            pm.multiply.contents = UIColor(white: CGFloat(1 - 0.18 * playBlend), alpha: 1)   // a little darker while playing: the run stands out
-        }
         camera.position = pose.position; camera.eulerAngles = pose.angles
         camera.camera!.fieldOfView = pose.fov
         let lookY = build.position.y, show = SceneMapping.scene(x: follow.x, y: follow.y)

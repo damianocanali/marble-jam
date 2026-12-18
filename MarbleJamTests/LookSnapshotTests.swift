@@ -46,22 +46,32 @@ final class LookSnapshotTests: XCTestCase {
         return cg.cropping(to: r).map { UIImage(cgImage: $0) } ?? image
     }
 
-    /// Average colour and luminance spread of a band of rows (0...1 from the top) of an image.
-    private func band(_ image: UIImage, from top: Double, to bottom: Double) -> (r: Double, g: Double, b: Double, spread: Double) {
-        guard let cg = image.cgImage else { return (0, 0, 0, 0) }
+    /// What the player sees (and the video shows): the background picture with the room's render over it.
+    private func composed(_ room: Course3D, _ render: UIImage, playing: Bool) -> UIImage {
+        guard let cg = render.cgImage else { return render }
+        let w = cg.width, h = cg.height
+        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+        VideoExporter.compose(cg, back: room.backdropPicture(size: CGSize(width: w, height: h), playing: playing), mark: nil, in: ctx, width: w, height: h)
+        return ctx.makeImage().map { UIImage(cgImage: $0) } ?? render
+    }
+
+    /// Average colour, opacity and luminance spread of a band of rows (0...1 from the top) of an image.
+    private func band(_ image: UIImage, from top: Double, to bottom: Double) -> (r: Double, g: Double, b: Double, a: Double, spread: Double) {
+        guard let cg = image.cgImage else { return (0, 0, 0, 0, 0) }
         let w = cg.width, h = cg.height
         var px = [UInt8](repeating: 0, count: w * h * 4)
         let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-        var sum = (r: 0.0, g: 0.0, b: 0.0), lum: [Double] = []
+        var sum = (r: 0.0, g: 0.0, b: 0.0, a: 0.0), lum: [Double] = []
         for y in Int(Double(h) * top)..<Int(Double(h) * bottom) { for x in 0..<w {
             let i = (y * w + x) * 4, r = Double(px[i]) / 255, g = Double(px[i + 1]) / 255, b = Double(px[i + 2]) / 255
-            sum.r += r; sum.g += g; sum.b += b; lum.append(0.3 * r + 0.59 * g + 0.11 * b)
+            sum.r += r; sum.g += g; sum.b += b; sum.a += Double(px[i + 3]) / 255; lum.append(0.3 * r + 0.59 * g + 0.11 * b)
         } }
         let n = Double(max(1, lum.count)), mean = lum.reduce(0, +) / n
         let spread = (lum.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / n).squareRoot()
-        return (sum.r / n, sum.g / n, sum.b / n, spread)
+        return (sum.r / n, sum.g / n, sum.b / n, sum.a / n, spread)
     }
 
     func testPicturesOfTheRoom() {
@@ -70,9 +80,11 @@ final class LookSnapshotTests: XCTestCase {
         let build = room(skin: basket)
         build.update(camY: 0, viewSize: view, playing: false, marbleAt: (course.dropX, course.dropY), marbleVisible: false, step: 1 / 60)
         let full = render(build, size: view)
-        log("build", full)
         let empty = band(full, from: 0.8, to: 1)
-        XCTAssertGreaterThan(empty.spread, 0.02, "the background picture shows while building, not a flat colour: \(empty)")
+        XCTAssertLessThan(empty.a, 0.1, "with a background, the room is see-through where there's no course, so the Backdrop shows: \(empty)")
+        let seen = composed(build, full, playing: false)
+        log("build", seen)
+        XCTAssertGreaterThan(band(seen, from: 0.8, to: 1).spread, 0.02, "the background picture shows while building, not a flat colour")
         let k = view.width / Rules.width
         let big = render(build, size: CGSize(width: view.width * 3, height: view.height * 3))
         let close = crop(big, centre: CGPoint(x: course.dropX * k * 3, y: course.dropY * k * 3), side: 150)
@@ -87,7 +99,7 @@ final class LookSnapshotTests: XCTestCase {
         let run = Engine.simulate(course, fine: true), p = run.position(at: min(1.2, run.duration))
         let size = CGSize(width: 360, height: 640)
         for f in 0..<3 { show.update(camY: p.y - 500, viewSize: size, playing: true, marbleAt: p, marbleVisible: true, step: 1 / 60); _ = f }
-        let frame = render(show, size: size, at: 1)
+        let frame = composed(show, render(show, size: size, at: 1), playing: true)
         log("show", frame)
         let sky = band(frame, from: 0, to: 0.2)
         XCTAssertGreaterThan(sky.spread, 0.02, "the background picture stays behind the show camera (and the video): \(sky)")
