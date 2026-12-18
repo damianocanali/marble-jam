@@ -76,7 +76,7 @@ final class LookSnapshotTests: XCTestCase {
     }
 
     func testPicturesOfTheRoom() {
-        let basket = Skins.skin("basketball") ?? Skins.classic
+        let basket = Skins.skin("basketball")
         // building: the marble waits at the hopper (the game passes marbleVisible: false then)
         let build = room(skin: basket)
         build.update(camY: 0, viewSize: view, playing: false, marbleAt: (course.dropX, course.dropY), marbleVisible: false, step: 1 / 60)
@@ -151,7 +151,7 @@ final class LookSnapshotTests: XCTestCase {
         let k = view.width / Rules.width, cell: CGFloat = 110
         var pairs: [(UIImage, UIImage)] = []
         for id in ids {
-            guard let skin = Skins.skin(id) else { continue }
+            let skin = Skins.skin(id)
             let r = room(skin: skin)
             r.update(camY: 0, viewSize: view, playing: false, marbleAt: (course.dropX, course.dropY), marbleVisible: false, step: 1 / 60)
             let big = render(r, size: CGSize(width: view.width * 3, height: view.height * 3))
