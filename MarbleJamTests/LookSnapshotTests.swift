@@ -145,6 +145,16 @@ final class LookSnapshotTests: XCTestCase {
         XCTAssertGreaterThan(Double(pieces) / Double(w * h), 0.002, "the room's pieces are drawn on the game screen")
     }
 
+    /// Every skin can be put on the 3D marble and drawn for the 2D one (what choosing it in the store does).
+    func testEverySkinFitsTheMarble() {
+        let r = Course3D(); r.drivesView = false
+        for skin in Skins.all {
+            print("MBIMG progress setSkin \(skin.id)"); fflush(stdout)
+            r.setSkin(skin)
+            XCTAssertNotNil(PadArt.texture(skin), skin.id)
+        }
+    }
+
     /// A sheet of skins: each one's store drawing next to its waiting 3D marble (close-up at phone resolution), to look at.
     func testSkinSheet() {
         let ids = ["classic", "catseye", "emerald", "earth", "saturn", "soccer", "eightball", "lollipop", "diamond", "panda"]
@@ -163,7 +173,7 @@ final class LookSnapshotTests: XCTestCase {
             print("MBIMG progress \(id)"); fflush(stdout)
             let skin = Skins.skin(id)
             r.setSkin(skin)
-            let close = renderer.snapshot(atTime: 0, with: CGSize(width: cell, height: cell), antialiasingMode: .multisampling4X)
+            let close = autoreleasepool { renderer.snapshot(atTime: 0, with: CGSize(width: cell, height: cell), antialiasingMode: .none) }
             let flat = UIGraphicsImageRenderer(size: CGSize(width: cell, height: cell)).image { c in
                 UIColor(white: 0.2, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: 0, width: cell, height: cell))
                 c.cgContext.translateBy(x: cell * 0.2, y: cell * 0.2); skin.draw(c.cgContext, cell * 0.6)

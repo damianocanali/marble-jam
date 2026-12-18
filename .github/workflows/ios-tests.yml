@@ -81,7 +81,9 @@ jobs:
 
       - name: Pictures of the 3D room (base64 JPEG lines from LookSnapshotTests)
         if: always()
-        run: grep -h '^MBIMG ' test.log || echo "no pictures"
+        run: |
+          grep -h '^MBIMG ' test.log || echo "no pictures"
+          grep -n -B 25 -A 5 "Restarting after" test.log | grep -v '^[0-9]*[-:]MBIMG ' || true   # what a crashed test was doing
 
       - name: Keep the results when something fails
         if: failure() || cancelled()
