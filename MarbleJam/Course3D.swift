@@ -1,3 +1,4 @@
+import CoreImage
 import QuartzCore
 import SceneKit
 import SwiftUI
@@ -27,8 +28,9 @@ final class Course3D {
     /// The plaster wall is showing (no background chosen): guides are drawn in dark ink on it.
     private(set) var showsPlaster = true
     private let marble = SCNNode(), marbleCore = SCNNode()
-    /// How much darker the background gets while a song plays, so the run stands out (the game and the video).
-    static let playDarkening = 0.18
+    /// While a song plays the background gets darker and softly blurred, so the run stands out (the game and the video).
+    static let playDarkening = 0.25
+    static let playBlur = 6.0                                    // points, on a phone-wide view (scaled for the video)
     private var pieceNodes: [SCNNode] = []
     private var pads: [Pad] = []
     private var playBlend = 0.0                                   // 0 = straight-on building camera, 1 = show camera
@@ -245,7 +247,11 @@ final class Course3D {
     func backdropPicture(size: CGSize, playing: Bool) -> CGImage? {
         guard let b = backdrop else { return nil }
         let extra = playing ? Self.playDarkening : 0
-        return Self.backdropImage(b.image, size: size, tint: 1 - (1 - b.tint) * (1 - extra)).cgImage
+        guard let pic = Self.backdropImage(b.image, size: size, tint: 1 - (1 - b.tint) * (1 - extra)).cgImage else { return nil }
+        guard playing else { return pic }
+        let all = CGRect(origin: .zero, size: size), sigma = Self.playBlur * Double(size.width) / 390
+        let soft = CIImage(cgImage: pic).clampedToExtent().applyingGaussianBlur(sigma: sigma).cropped(to: all)
+        return CIContext().createCGImage(soft, from: all) ?? pic
     }
 
     private static func backdropImage(_ image: UIImage, size: CGSize, tint: Double) -> UIImage {

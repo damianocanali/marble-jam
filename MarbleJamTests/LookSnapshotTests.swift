@@ -101,7 +101,8 @@ final class LookSnapshotTests: XCTestCase {
         for f in 0..<3 { show.update(camY: p.y - 500, viewSize: size, playing: true, marbleAt: p, marbleVisible: true, step: 1 / 60); _ = f }
         let frame = composed(show, render(show, size: size, at: 1), playing: true)
         log("show", frame)
-        let sky = band(frame, from: 0, to: 0.2)
-        XCTAssertGreaterThan(sky.spread, 0.02, "the background picture stays behind the show camera (and the video): \(sky)")
+        let sky = band(frame, from: 0, to: 0.2), whole = band(frame, from: 0, to: 1)
+        XCTAssertGreaterThan(0.3 * sky.r + 0.59 * sky.g + 0.11 * sky.b, 0.06, "the background stays behind the show camera (and the video), not black: \(sky)")
+        XCTAssertGreaterThan(whole.spread, 0.03, "the frame shows the background picture, not a flat colour: \(whole)")
     }
 }
