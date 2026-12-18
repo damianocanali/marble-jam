@@ -38,7 +38,7 @@ final class AttractScene: SKScene {
         guard world.parent == nil else { return }
         addChild(world)
         world.addChild(padLayer); world.addChild(fxLayer)
-        DispatchQueue.global(qos: .userInitiated).async {                     // building the demo takes a moment
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in        // building the demo takes a moment
             let c = Engine.demo(firstNotes: 14), r = Engine.simulate(c)
             DispatchQueue.main.async { [weak self] in self?.show(c, r) }
         }
