@@ -7,11 +7,8 @@ struct SongRecipe {
     let instrument: Instrument
     let melody: [(beats: Double, note: Int)]
 
-    func course() -> Course {
-        var c = Course(); c.classic = true                       // laid out for the classic physics (see Rules.wallBounce)
-        for m in melody { _ = Engine.smartAdd(&c, beats: m.beats, note: m.note) }
-        return c
-    }
+    /// Pad to pad, every note on the beat, never off a wall; the classic physics it was laid out with (see Rules.wallBounce).
+    func course() -> Course { Engine.layOut(melody) }
 }
 
 /// A holiday pack. Its window comes round every year.

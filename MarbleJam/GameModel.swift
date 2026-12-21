@@ -97,7 +97,7 @@ final class GameModel: ObservableObject {
         mark()
         let n = nextNotes[course.pads.filter { $0.kind == .bar }.count % nextNotes.count]
         var c = course
-        if !Engine.smartAdd(&c, beats: 1, note: n) {
+        if !Engine.smartAdd(&c, gaps: [1, 1.5, 2, 0.5], note: n) {              // a beat on, or the nearest gap that keeps it off the walls
             c.pads.append(Pad(kind: .bar, x: Rules.width / 2, y: maxY + 150, angle: 0.25, note: n))
             toast = "Placed below the run. Drag it under the dotted path."
         }
