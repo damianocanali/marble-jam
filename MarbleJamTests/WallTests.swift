@@ -13,12 +13,16 @@ final class WallTests: XCTestCase {
     func testBuiltInSongsGoFromPadToPad() {
         let songs = Songbook.all + Seasons.all.flatMap(\.songs) + HolidaySongs.all
         for r in songs {
+            let start = Date()
             let c = r.course(), run = Engine.simulate(c)
+            print(String(format: "layOut %@: %d notes in %.2f s", r.name, r.melody.count, Date().timeIntervalSince(start)))
             XCTAssertEqual(run.hits.map(\.pad), Array(0..<r.melody.count), "\(r.name): every note, in order")
             XCTAssertTrue(run.hits.allSatisfy { Engine.isOnBeat($0.time) }, "\(r.name): on the beat")
             assertOffTheWalls(c, r.name)
         }
+        let start = Date()
         assertOffTheWalls(Engine.demo(), "the demo")
+        print(String(format: "layOut the demo: %.2f s", Date().timeIntervalSince(start)))   // laid out at first launch
         assertOffTheWalls(Engine.demo(firstNotes: 14), "the menu's demo")
     }
 

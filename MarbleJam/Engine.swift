@@ -157,7 +157,14 @@ enum Notes {
 enum Engine {
     /// Drops the marble and follows it with fixed steps. The preview and the performance both use this, so they always agree.
     static func simulate(_ c: Course, maxTime: Double = 120, below: Double = 500, fine: Bool = false) -> Run {
-        struct Geo { let ax, ay, bx, by, r, e: Double; let pad: Int; let rolls: Bool }
+        struct Geo {
+            let ax, ay, bx, by, r, e: Double; let pad: Int; let rolls: Bool
+            // the box the marble's centre must be in to touch it: outside, it can't, so the step skips the sums
+            var xlo: Double { min(ax, bx) - Rules.radius - r }
+            var xhi: Double { max(ax, bx) + Rules.radius + r }
+            var ylo: Double { min(ay, by) - Rules.radius - r }
+            var yhi: Double { max(ay, by) + Rules.radius + r }
+        }
         let geo: [Geo] = c.pads.enumerated().flatMap { j, p -> [Geo] in
             switch p.kind {
             case .bar: let e = p.ends; return [Geo(ax: e.0, ay: e.1, bx: e.2, by: e.3, r: Rules.thickness / 2, e: Rules.barBounce, pad: j, rolls: false)]
@@ -173,6 +180,7 @@ enum Engine {
         // Ramps: only the segment nearest the marble collides, so a joint's corner can't fling a landing marble sideways.
         var rampSegments: [Int: Range<Int>] = [:]
         for (j, g) in geo.enumerated() where g.rolls { rampSegments[g.pad] = (rampSegments[g.pad]?.lowerBound ?? j)..<(j + 1) }
+        let box = geo.map { (xlo: $0.xlo, xhi: $0.xhi, ylo: $0.ylo, yhi: $0.yhi) }
         var nearest = [Int](repeating: -1, count: c.pads.count)
         var rolling = 0.0                                                    // seconds of unbroken contact with ramps
         var x = c.dropX, y = c.dropY, vx = 0.0, vy = 0.0, t = 0.0, calm = 0.0, i = 0
@@ -200,6 +208,8 @@ enum Engine {
             }
             var onRamp = false
             for j in geo.indices {
+                let b = box[j]
+                if x < b.xlo || x > b.xhi || y < b.ylo || y > b.yhi { continue }
                 if geo[j].rolls && nearest[geo[j].pad] != j { continue }
                 let g = geo[j], ex = g.bx - g.ax, ey = g.by - g.ay, l2 = ex * ex + ey * ey
                 let u = l2 > 0 ? max(0, min(1, ((x - g.ax) * ex + (y - g.ay) * ey) / l2)) : 0
@@ -331,7 +341,8 @@ enum Engine {
             let fall = oy * beat + 0.5 * Rules.gravity * beat * beat        // how far it drops in a beat: rising high is allowed, not liked
             let pad = Pad(kind: .bar, x: p.x - nx * off, y: p.y - ny * off, angle: a, note: note)
             var trial = c; trial.pads.append(pad)
-            let r = then == nil ? simulate(trial) : simulate(trial, maxTime: 90, below: 2600), h2 = r.hits
+            // to the next note is enough: from there the next pad takes over (and checks the rest of the way)
+            let r = then.map { simulate(trial, maxTime: ts + $0 * beat + 0.1, below: 2600) } ?? simulate(trial), h2 = r.hits
             guard h2.count == m + 1, h2[m].pad == c.pads.count, abs(h2[m].time - ts) < 0.012 else { continue }
             guard (0..<m).allSatisfy({ h2[$0].pad == s.hits[$0].pad && abs(h2[$0].time - s.hits[$0].time) < 1e-6 }) else { continue }
             let t1 = then.map { ts + $0 * beat } ?? r.duration

@@ -36,7 +36,8 @@ def simulate(pads, drop, P, max_time=120.0, below=500.0):
     """Engine.simulate (bars and bumpers), recording every step that touches a side wall."""
     geo = []
     for j, p in enumerate(pads):
-        geo.append((*ends(p), T / 2, P["bar"], j))
+        ax, ay, bx, by = ends(p); reach = R + T / 2        # a box the marble's centre must be inside to touch it
+        geo.append((ax, ay, bx, by, T / 2, P["bar"], j, min(ax, bx) - reach, max(ax, bx) + reach, min(ay, by) - reach, max(ay, by) + reach))
     low = max([p["y"] for p in pads] + [drop[1]]) + below
     last = [-1.0] * len(pads)
     x, y = drop; vx = vy = 0.0; t = 0.0; calm = 0.0; i = 0; h = 1 / 240
@@ -52,7 +53,8 @@ def simulate(pads, drop, P, max_time=120.0, below=500.0):
             x = W - R; run.walls.append(t)
             if vx > 0: vx *= -P["wall"]
         touching = False
-        for ax, ay, bx, by, gr, e, pad in geo:
+        for ax, ay, bx, by, gr, e, pad, xlo, xhi, ylo, yhi in geo:
+            if x < xlo or x > xhi or y < ylo or y > yhi: continue
             ex, ey = bx - ax, by - ay; l2 = ex * ex + ey * ey
             u = max(0, min(1, ((x - ax) * ex + (y - ay) * ey) / l2)) if l2 > 0 else 0
             qx, qy = ax + ex * u, ay + ey * u; rr = R + gr
@@ -100,7 +102,7 @@ def candidates(pads, drop, beats, then, note, P):
         oy = vy - (1 + P["bar"]) * vn * ny
         fall = oy * BEAT + 0.5 * G * BEAT * BEAT             # how far it drops in a beat: rising high is allowed, not liked
         pad = dict(kind="bar", x=p[0] - nx * off, y=p[1] - ny * off, a=a, note=note)
-        trial = simulate(pads + [pad], drop, P, 90, 2600 if then is not None else 500)
+        trial = simulate(pads + [pad], drop, P, ts + then * BEAT + 0.1, 2600) if then is not None else simulate(pads + [pad], drop, P)
         h2 = trial.hits
         if not (len(h2) == m + 1 and h2[m][1] == len(pads) and abs(h2[m][0] - ts) < 0.012): continue
         if not all(h2[k][1] == s.hits[k][1] and abs(h2[k][0] - s.hits[k][0]) < 1e-6 for k in range(m)): continue
