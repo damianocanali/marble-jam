@@ -102,7 +102,7 @@ def candidates(pads, drop, beats, then, note, P):
         oy = vy - (1 + P["bar"]) * vn * ny
         fall = oy * BEAT + 0.5 * G * BEAT * BEAT             # how far it drops in a beat: rising high is allowed, not liked
         pad = dict(kind="bar", x=p[0] - nx * off, y=p[1] - ny * off, a=a, note=note)
-        trial = simulate(pads + [pad], drop, P, ts + then * BEAT + 0.1, 2600) if then is not None else simulate(pads + [pad], drop, P)
+        trial = simulate(pads + [pad], drop, P, 90, 2600) if then is not None else simulate(pads + [pad], drop, P)
         h2 = trial.hits
         if not (len(h2) == m + 1 and h2[m][1] == len(pads) and abs(h2[m][0] - ts) < 0.012): continue
         if not all(h2[k][1] == s.hits[k][1] and abs(h2[k][0] - s.hits[k][0]) < 1e-6 for k in range(m)): continue
@@ -145,6 +145,7 @@ def one(args):
     today = simulate(pads, drop, TODAY)
     new, drop2, placed, evals = lay_out(mel, TODAY)
     after = simulate(new, drop2, TODAY)
+    if [h[1] for h in after.hits] != list(range(len(mel))): placed = -len(after.hits)      # the played notes must be the melody
     return name, len(mel), len(mel) - len(fails), wall_touches(today), placed, wall_touches(after), evals
 
 

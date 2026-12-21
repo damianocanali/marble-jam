@@ -341,8 +341,8 @@ enum Engine {
             let fall = oy * beat + 0.5 * Rules.gravity * beat * beat        // how far it drops in a beat: rising high is allowed, not liked
             let pad = Pad(kind: .bar, x: p.x - nx * off, y: p.y - ny * off, angle: a, note: note)
             var trial = c; trial.pads.append(pad)
-            // to the next note is enough: from there the next pad takes over (and checks the rest of the way)
-            let r = then.map { simulate(trial, maxTime: ts + $0 * beat + 0.1, below: 2600) } ?? simulate(trial), h2 = r.hits
+            // the whole run: a stray hit after the next note's time would still move every later note
+            let r = then == nil ? simulate(trial) : simulate(trial, maxTime: 90, below: 2600), h2 = r.hits
             guard h2.count == m + 1, h2[m].pad == c.pads.count, abs(h2[m].time - ts) < 0.012 else { continue }
             guard (0..<m).allSatisfy({ h2[$0].pad == s.hits[$0].pad && abs(h2[$0].time - s.hits[$0].time) < 1e-6 }) else { continue }
             let t1 = then.map { ts + $0 * beat } ?? r.duration
