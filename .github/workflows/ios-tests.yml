@@ -1,4 +1,6 @@
-# Builds the app and runs the unit tests on an iPhone simulator, for every pull request and every push to main or a claude/ branch.
+# Builds the app with Xcode 27 (the iOS 27 SDK, which App Store uploads need from April 2027) and runs the unit tests on an
+# iPhone and an iPad simulator, for every pull request and every push to main or a claude/ branch. On the iPad, the layout
+# tests print pictures of the menu, the game and the challenges at portrait, landscape and resized-window sizes.
 # Signed "to run locally" (ad hoc, no certificates needed): Apple's StoreKit test session needs a signed app to attach to.
 name: iOS tests
 
@@ -17,37 +19,51 @@ concurrency:
 
 jobs:
   test:
-    runs-on: macos-26
+    name: test (${{ matrix.device }})
+    runs-on: xcode-27                              # the Xcode 27 image (macOS 27, arm64); the macos-26 image stops at Xcode 26
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
     steps:
       - uses: actions/checkout@v5
 
-      - name: Use the newest Xcode on the runner
+      - name: Use the newest released Xcode 27 on the runner
         run: |
-          XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          # newest Xcode_27.x that is not a beta or release candidate (Xcode_27.3.app can be a link to the RC)
+          XCODE=$(for x in /Applications/Xcode_27*.app; do echo "$(cd "$x" && pwd -P) $x"; done \
+                  | grep -v -i -E "beta|release_candidate|_rc" | cut -d" " -f2- | sort -V | tail -1)
+          test -n "$XCODE" || { ls -d /Applications/Xcode*.app; exit 1; }
           echo "Using $XCODE"
           sudo xcode-select -s "$XCODE"
           xcodebuild -version
+          xcodebuild -showsdks | grep -E "iphoneos2[7-9]" || { echo "No iOS 27 SDK"; exit 1; }
 
       - name: Generate the project
         run: |
           brew install xcodegen
           xcodegen
 
-      - name: Pick an iPhone simulator
+      - name: Pick an ${{ matrix.device }} simulator
+        env:
+          DEVICE: ${{ matrix.device }}
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c '
-          import json, re, sys
-          devices = json.load(sys.stdin)["devices"]
+          import json, os, re, sys
+          devices, kind = json.load(sys.stdin)["devices"], os.environ["DEVICE"]
           def version(runtime):
               m = re.search(r"iOS-(\d+)-(\d+)", runtime)
               return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+          def rank(d):    # an iPhone that is not the foldable; the biggest iPad (its landscape screen holds every window size the layout tests try)
+              n = d["name"]
+              return ("Duo" in n, "Pro" not in n) if kind == "iPhone" else ("13-inch" not in n, "Pro" not in n)
           for runtime in sorted(devices, key=version, reverse=True):
-              phones = [d for d in devices[runtime] if d["name"].startswith("iPhone") and "iOS" in runtime]
-              if phones:
-                  print(phones[0]["udid"]); break
+              found = sorted((d for d in devices[runtime] if d["name"].startswith(kind) and "iOS" in runtime), key=rank)
+              if found:
+                  print(found[0]["udid"]); break
           ')
-          test -n "$UDID" || { echo "No iPhone simulator found"; xcrun simctl list devices available; exit 1; }
+          test -n "$UDID" || { echo "No $DEVICE simulator found"; xcrun simctl list devices available; exit 1; }
           echo "SIMULATOR=$UDID" >> "$GITHUB_ENV"
           xcrun simctl list devices | grep "$UDID"
 
@@ -60,7 +76,7 @@ jobs:
             -scheme MarbleJam \
             -destination "id=$SIMULATOR,arch=arm64" \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
-            2>&1 | tee build.log | grep --line-buffered -E "error:|\*\* (BUILD|TEST BUILD)|^SwiftCompile |^CompileSwift " || true
+            2>&1 | tee build.log | grep --line-buffered -E "error:|warning:|\*\* (BUILD|TEST BUILD)|^SwiftCompile |^CompileSwift " || true
           grep -q "\*\* TEST BUILD SUCCEEDED \*\*" build.log
 
       - name: Test
@@ -79,7 +95,13 @@ jobs:
             2>&1 | tee test.log | grep --line-buffered -E "error:|Test Case .* (passed|failed|skipped)|Test Suite .* (passed|failed)|Executed|Restarting after|exceeded|\*\* TEST" || true
           grep -q "\*\* TEST EXECUTE SUCCEEDED \*\*" test.log
 
-      - name: Pictures of the 3D room (base64 JPEG lines from LookSnapshotTests)
+      - name: Compiler warnings
+        if: always()
+        run: |
+          test -f build.log || exit 0
+          grep -E "\.swift:[0-9]+:[0-9]+: warning:" build.log | sort -u || echo "no warnings"
+
+      - name: Pictures of the 3D room and the layouts (base64 JPEG lines from LookSnapshotTests and LayoutSnapshotTests)
         if: always()
         run: |
           grep -h '^MBIMG ' test.log || echo "no pictures"
@@ -89,7 +111,7 @@ jobs:
         if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results
+          name: test-results-${{ matrix.device }}
           if-no-files-found: ignore
           path: |
             TestResults.xcresult

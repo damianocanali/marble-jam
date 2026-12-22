@@ -246,7 +246,7 @@ enum Challenges {
         for (k, kind) in pieces.enumerated() {                               // add each piece where the marble goes next
             let note = r.melody[(base + k) % r.melody.count].note
             let ok = kind == .ramp ? Engine.rampAdd(&solution, note: note)
-                : [1.0, 1.5, 2, 3].contains { b in Engine.smartAdd(&solution, beats: b, note: note) }
+                : Engine.smartAdd(&solution, gaps: [1, 1.5, 2, 3], note: note)
             precondition(ok, "challenge w\(w)-\(n): couldn't place piece \(k)")
         }
         // the cup sits on the solution's path just after its last piece, somewhere the start course alone doesn't reach

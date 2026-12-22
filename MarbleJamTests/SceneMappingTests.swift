@@ -13,9 +13,13 @@ final class SceneMappingTests: XCTestCase {
     }
 
     /// The straight-on building camera must show exactly the same strip of the course as the 2D view on top,
-    /// so the 3D pieces sit under their labels: 720 points across, camY at the top edge.
+    /// so the 3D pieces sit under their labels: the course across the view (`CourseViewport`), camY at the top edge.
     func testBuildCameraShowsTheSameStripAsTheTwoDView() {
-        let size = CGSize(width: 402, height: 874), camY = 300.0
+        for size in [CGSize(width: 402, height: 874), CGSize(width: 1376, height: 1032)] { checkBuildCamera(size) }
+    }
+
+    private func checkBuildCamera(_ size: CGSize) {
+        let camY = 300.0
         let pose = SceneMapping.buildCamera(camY: camY, viewSize: size)
         let view = SCNView(frame: CGRect(origin: .zero, size: size))
         let scene = SCNScene(); view.scene = scene
@@ -23,11 +27,11 @@ final class SceneMappingTests: XCTestCase {
         cam.camera!.zNear = 0.01; cam.camera!.zFar = 500
         cam.position = pose.position; cam.eulerAngles = pose.angles
         scene.rootNode.addChildNode(cam); view.pointOfView = cam
-        let base = Double(size.width) / Rules.width                       // the 2D view's scale: points per engine point
+        let v = CourseViewport(size: size)                                // the 2D view's scale and the course's left edge
         for (x, y) in [(0.0, camY), (720, camY), (360, camY + 400), (100, camY + 800)] {
             let s = view.projectPoint(SceneMapping.scene(x: x, y: y))
-            XCTAssertEqual(Double(s.x), x * base, accuracy: 0.5, "x for \(x),\(y)")
-            XCTAssertEqual(Double(s.y), (y - camY) * base, accuracy: 0.5, "y for \(x),\(y)")
+            XCTAssertEqual(Double(s.x), v.screenX(x), accuracy: 0.5, "x for \(x),\(y) in \(size)")
+            XCTAssertEqual(Double(s.y), (y - camY) * v.scale, accuracy: 0.5, "y for \(x),\(y) in \(size)")
         }
     }
 

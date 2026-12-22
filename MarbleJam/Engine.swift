@@ -97,6 +97,19 @@ struct Run {
     var fineSpin: [Double] = []
     var hits: [Hit] = []
     var duration = 0.0
+    /// Every engine step at which the marble is against a side wall.
+    var walls: [Double] = []
+
+    /// True if the marble stays `margin` points clear of both side walls (its edge, not its centre) from `t0` to `t1`.
+    func clearOfWalls(from t0: Double, to t1: Double, margin: Double = Engine.wallMargin) -> Bool {
+        let lo = Rules.radius + margin, hi = Rules.width - Rules.radius - margin, n = path.count / 2
+        var k = max(0, Int(t0 * 60))
+        while k < min(n, Int(t1 * 60) + 2) {
+            if path[k * 2] < lo || path[k * 2] > hi { return false }
+            k += 1
+        }
+        return !walls.contains { $0 > t0 && $0 <= t1 }
+    }
 
     func position(at t: Double) -> (x: Double, y: Double) {
         if fine.count > 3 { return Self.point(fine, at: t * 240) }
@@ -144,7 +157,14 @@ enum Notes {
 enum Engine {
     /// Drops the marble and follows it with fixed steps. The preview and the performance both use this, so they always agree.
     static func simulate(_ c: Course, maxTime: Double = 120, below: Double = 500, fine: Bool = false) -> Run {
-        struct Geo { let ax, ay, bx, by, r, e: Double; let pad: Int; let rolls: Bool }
+        struct Geo {
+            let ax, ay, bx, by, r, e: Double; let pad: Int; let rolls: Bool
+            // the box the marble's centre must be in to touch it: outside, it can't, so the step skips the sums
+            var xlo: Double { min(ax, bx) - Rules.radius - r }
+            var xhi: Double { max(ax, bx) + Rules.radius + r }
+            var ylo: Double { min(ay, by) - Rules.radius - r }
+            var yhi: Double { max(ay, by) + Rules.radius + r }
+        }
         let geo: [Geo] = c.pads.enumerated().flatMap { j, p -> [Geo] in
             switch p.kind {
             case .bar: let e = p.ends; return [Geo(ax: e.0, ay: e.1, bx: e.2, by: e.3, r: Rules.thickness / 2, e: Rules.barBounce, pad: j, rolls: false)]
@@ -160,6 +180,7 @@ enum Engine {
         // Ramps: only the segment nearest the marble collides, so a joint's corner can't fling a landing marble sideways.
         var rampSegments: [Int: Range<Int>] = [:]
         for (j, g) in geo.enumerated() where g.rolls { rampSegments[g.pad] = (rampSegments[g.pad]?.lowerBound ?? j)..<(j + 1) }
+        let box = geo.map { (xlo: $0.xlo, xhi: $0.xhi, ylo: $0.ylo, yhi: $0.yhi) }
         var nearest = [Int](repeating: -1, count: c.pads.count)
         var rolling = 0.0                                                    // seconds of unbroken contact with ramps
         var x = c.dropX, y = c.dropY, vx = 0.0, vy = 0.0, t = 0.0, calm = 0.0, i = 0
@@ -173,7 +194,8 @@ enum Engine {
             i += 1
             vy += Rules.gravity * h; x += vx * h; y += vy * h; t += h
             angle += omega * h
-            if x < R { x = R; if vx < 0 { vx *= -wallE } } else if x > W - R { x = W - R; if vx > 0 { vx *= -wallE } }
+            if x < R { x = R; run.walls.append(t); if vx < 0 { vx *= -wallE } }
+            else if x > W - R { x = W - R; run.walls.append(t); if vx > 0 { vx *= -wallE } }
             var touching = false
             for (pad, r) in rampSegments {
                 var best = Double.infinity
@@ -186,6 +208,8 @@ enum Engine {
             }
             var onRamp = false
             for j in geo.indices {
+                let b = box[j]
+                if x < b.xlo || x > b.xhi || y < b.ylo || y > b.yhi { continue }
                 if geo[j].rolls && nearest[geo[j].pad] != j { continue }
                 let g = geo[j], ex = g.bx - g.ax, ey = g.by - g.ay, l2 = ex * ex + ey * ey
                 let u = l2 > 0 ? max(0, min(1, ((x - g.ax) * ex + (y - g.ay) * ey) / l2)) : 0
@@ -292,8 +316,88 @@ enum Engine {
         return false
     }
 
-    /// The helper that makes this a composer: puts the next pad exactly where the marble is on the beat.
-    static func smartAdd(_ c: inout Course, beats: Double, note: Int) -> Bool {
+    /// How far the marble's edge stays from the side walls on a laid-out song: it goes from pad to pad, never off a wall.
+    static let wallMargin = 24.0
+    /// The tilts `placements` tries for a new bar, in degrees: 6 to 62, either way.
+    static let placementAngles: [Double] = stride(from: 6.0, through: 62, by: 4).flatMap { [$0, -$0] }
+
+    /// Bars that play `note` exactly on the beat `beats` after the last note, change nothing before it, and keep the marble
+    /// `wallMargin` clear of both side walls until the note after it (`then` beats later; nil: until the run ends), best
+    /// first: the flight that keeps nearest the middle, a gentle tilt, the whole bar inside the world, heading downhill.
+    /// (tools/physics/walls.py is a Python port, to try changes on every song without a Mac.)
+    static func placements(_ c: Course, beats: Double, note: Int, then: Double?) -> [Pad] {
+        let s = simulate(c, maxTime: 90, below: 2600)
+        let g = Rules.beat / 2, tl = s.hits.last?.time ?? 0
+        let ts = ((tl + beats * Rules.beat) / g).rounded() * g             // aim at the beat itself, so small errors never add up over a long song
+        if ts > s.duration - 0.05 { return [] }
+        let p = s.position(at: ts), a0 = s.position(at: ts - 0.012), b0 = s.position(at: ts + 0.012)
+        let vx = (b0.x - a0.x) / 0.024, vy = (b0.y - a0.y) / 0.024, sp = (vx * vx + vy * vy).squareRoot()
+        let m = s.hits.count, off = Rules.radius + Rules.thickness / 2, beat = Rules.beat
+        var found: [(score: Double, order: Int, pad: Pad)] = []
+        for (order, deg) in placementAngles.enumerated() {
+            let a = deg * .pi / 180, nx = sin(a), ny = -cos(a), vn = vx * nx + vy * ny
+            if vn > -0.35 * sp { continue }                                  // the marble must come down onto the top face
+            let oy = vy - (1 + Rules.barBounce) * vn * ny
+            let fall = oy * beat + 0.5 * Rules.gravity * beat * beat        // how far it drops in a beat: rising high is allowed, not liked
+            let pad = Pad(kind: .bar, x: p.x - nx * off, y: p.y - ny * off, angle: a, note: note)
+            var trial = c; trial.pads.append(pad)
+            // the whole run: a stray hit after the next note's time would still move every later note
+            let r = then == nil ? simulate(trial) : simulate(trial, maxTime: 90, below: 2600), h2 = r.hits
+            guard h2.count == m + 1, h2[m].pad == c.pads.count, abs(h2[m].time - ts) < 0.012 else { continue }
+            guard (0..<m).allSatisfy({ h2[$0].pad == s.hits[$0].pad && abs(h2[$0].time - s.hits[$0].time) < 1e-6 }) else { continue }
+            let t1 = then.map { ts + $0 * beat } ?? r.duration
+            if then != nil && t1 > r.duration - 0.05 { continue }            // the run would end before the next note
+            guard r.clearOfWalls(from: ts, to: t1) else { continue }
+            let e = pad.ends, inside = min(e.0, e.2) >= 0 && max(e.0, e.2) <= Rules.width
+            let swing = (0...12).map { abs(r.position(at: ts + Double($0) * (t1 - ts) / 12).x - Rules.width / 2) }.max()!
+            found.append((swing + abs(deg) * 2 + (inside ? 0 : 400) + max(0, 40 - fall), order, pad))
+        }
+        return found.sorted { ($0.score, $0.order) < ($1.score, $1.order) }.map(\.pad)
+    }
+
+    /// The helper that makes this a composer: puts the next pad exactly where the marble is on the beat, and somewhere the
+    /// marble bounces on to the next pad without touching a wall (`placements`). Where every spot sends it into a wall,
+    /// the best of those instead, so a note is never lost to a wall. False if nothing plays the note on the beat.
+    @discardableResult
+    static func smartAdd(_ c: inout Course, beats: Double, note: Int, then: Double? = nil) -> Bool {
+        if let pad = placements(c, beats: beats, note: note, then: then).first { c.pads.append(pad); return true }
+        return anyWayAdd(&c, beats: beats, note: note)
+    }
+
+    /// The next pad after the first of `gaps` (beats) at which the marble can bounce on to the end of the run without
+    /// touching a wall; if none can, after the first gap that plays the note at all. False if no gap does.
+    @discardableResult
+    static func smartAdd(_ c: inout Course, gaps: [Double], note: Int) -> Bool {
+        for b in gaps { if let pad = placements(c, beats: b, note: note, then: nil).first { c.pads.append(pad); return true } }
+        return gaps.contains { anyWayAdd(&c, beats: $0, note: note) }
+    }
+
+    /// Lays out a whole melody, every note on the beat, the marble going from pad to pad without touching a wall. When a
+    /// note has nowhere to go it steps back and gives earlier notes their next-best spot; after `budget` searches it keeps
+    /// the furthest layout found and places the rest one at a time, a note that can't stay off the walls hitting one.
+    static func layOut(_ melody: [(beats: Double, note: Int)], classic: Bool = true, budget: Int = 400) -> Course {
+        var c = Course(); c.classic = classic
+        var others: [[Pad]] = [], best = c, searches = 0
+        func then(_ i: Int) -> Double? { i + 1 < melody.count ? melody[i + 1].beats : nil }
+        while c.pads.count < melody.count && searches < budget {
+            let i = c.pads.count
+            let found = placements(c, beats: melody[i].beats, note: melody[i].note, then: then(i)); searches += 1
+            if let first = found.first {
+                c.pads.append(first); others.append(Array(found.dropFirst()))
+                if c.pads.count > best.pads.count { best = c }
+                continue
+            }
+            while let last = others.last, last.isEmpty { others.removeLast(); c.pads.removeLast() }   // back to a note with another spot
+            guard !others.isEmpty else { break }
+            c.pads[c.pads.count - 1] = others[others.count - 1].removeFirst()
+        }
+        if c.pads.count < melody.count { c = best }
+        for i in c.pads.count..<melody.count { smartAdd(&c, beats: melody[i].beats, note: melody[i].note, then: then(i)) }
+        return c
+    }
+
+    /// The first composer: the next pad on the beat, wherever the marble then goes (walls included).
+    private static func anyWayAdd(_ c: inout Course, beats: Double, note: Int) -> Bool {
         let s = simulate(c, maxTime: 90, below: 2600)
         let g = Rules.beat / 2, tl = s.hits.last?.time ?? 0
         let ts = ((tl + beats * Rules.beat) / g).rounded() * g             // aim at the beat itself, so small errors never add up over a long song
@@ -327,8 +431,6 @@ enum Engine {
 
     /// The demo course; `firstNotes` keeps it short (the menu's background plays the first line).
     static func demo(firstNotes: Int = .max) -> Course {
-        var c = Course(); c.classic = true
-        for m in twinkle.prefix(firstNotes) { _ = smartAdd(&c, beats: m.beats, note: m.note) }
-        return c
+        layOut(Array(twinkle.prefix(firstNotes)))
     }
 }

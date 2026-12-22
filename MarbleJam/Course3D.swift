@@ -73,11 +73,11 @@ final class Course3D {
         root.addChildNode(camera)
         view.pointOfView = camera
 
-        let plane = SCNPlane(width: 16, height: 34)                   // well past the view's edges, the show camera included
+        let plane = SCNPlane(width: 40, height: 34)                   // well past the view's edges, the show camera and wide iPad windows included
         let m = SCNMaterial(); m.lightingModel = .physicallyBased
         m.diffuse.contents = Self.plaster()
         m.diffuse.wrapS = .repeat; m.diffuse.wrapT = .repeat
-        m.diffuse.contentsTransform = SCNMatrix4MakeScale(8, 17, 1)   // one tile every 2 units; the wall moves in whole tiles (see update)
+        m.diffuse.contentsTransform = SCNMatrix4MakeScale(20, 17, 1)  // one tile every 2 units; the wall moves in whole tiles (see update)
         m.roughness.contents = 0.92; m.metalness.contents = 0
         plane.materials = [m]
         wall.geometry = plane
@@ -492,7 +492,7 @@ final class Course3D {
         if playing {                                                  // the show camera drifts after the marble: calm, never jumping at bounces
             let goalX = Rules.width / 2 + (p.x - Rules.width / 2) * 0.5      // leans toward the marble, stays mostly on the course
             follow.x += (goalX - follow.x) * ease(0.04); follow.y += (p.y + 60 - follow.y) * ease(0.07)
-            let viewHeight = SceneMapping.showWidth * Double(viewSize.height) / max(1, Double(viewSize.width)), keep = viewHeight * 0.28
+            let keep = SceneMapping.showHeight(viewSize: viewSize) * 0.28
             follow.y = min(p.y + keep, max(p.y - keep, follow.y))     // a fast fall still stays well inside the view
         } else {
             if playBlend < 0.02 { follow = (p.x, p.y + 40) }          // waits at the hopper, once the camera is back

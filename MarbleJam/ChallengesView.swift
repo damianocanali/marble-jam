@@ -36,6 +36,7 @@ struct ChallengesView: View {
                         ForEach(1...5, id: \.self) { w in world(w) }
                     }
                     .padding(16)
+                    .readableColumn()
                 }
             }
         }

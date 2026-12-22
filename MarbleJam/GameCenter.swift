@@ -163,6 +163,7 @@ struct AccountView: View {
                     }
                 }
                 .padding(16)
+                .readableColumn()
             }
         }
         .background { Backdrop(option: background) }
